@@ -326,6 +326,23 @@ export class Medusa {
       tg.addColorStop(1, "rgba(200,185,200,0)");
       ctx.fillStyle = tg;
       ctx.fill();
+
+      // two little fangs at the sides of the upper teeth
+      const fangLen = Math.min(9, open * 0.62);
+      for (const side of [-1, 1]) {
+        const fx = mo.x + side * 17;
+        const fy = mo.lip - offAt(fx) * 0.3 - 0.5;
+        const fg = ctx.createLinearGradient(0, fy, 0, fy + fangLen);
+        fg.addColorStop(0, "rgba(240,232,238,0.95)");
+        fg.addColorStop(1, "rgba(205,192,200,0.95)");
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.moveTo(fx - 2.6, fy);
+        ctx.quadraticCurveTo(fx - 1.2, fy + fangLen * 0.6, fx + side * 0.6, fy + fangLen);
+        ctx.quadraticCurveTo(fx + 1.6, fy + fangLen * 0.5, fx + 2.6, fy);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     ctx.restore();
 
@@ -339,12 +356,12 @@ export class Medusa {
     }
   }
 
-  /** A forked serpent's tongue that darts out and flicks while she talks. */
+  /** A thick, glossy, split serpent tongue that slithers out while she talks. */
   drawTongue(ctx, t, ts) {
-    const DUR = 700;
+    const DUR = 950;
     if (!this.tongueStart && this.state === "speaking" && ts > this.nextTongue) {
       this.tongueStart = ts;
-      this.nextTongue = ts + 1600 + Math.random() * 2400;
+      this.nextTongue = ts + 1800 + Math.random() * 2600;
     }
     if (!this.tongueStart) return;
     const p = (ts - this.tongueStart) / DUR;
@@ -354,84 +371,154 @@ export class Medusa {
       return;
     }
     const ease = (x) => 1 - Math.pow(1 - x, 3);
-    const ext = p < 0.22 ? ease(p / 0.22) : p > 0.78 ? ease((1 - p) / 0.22) : 1;
+    const ext = p < 0.25 ? ease(p / 0.25) : p > 0.75 ? ease((1 - p) / 0.25) : 1;
     this.tongueExt = ext;
     if (ext < 0.03) return;
 
     const mo = F.mouth;
-    const open = this.mouth * 15;
-    const bx = mo.x;
-    const by = mo.lip + open * 0.3;
-    const L = 52 * ext; // length in painting pixels
-    const N = 16;
+    const by = mo.lip + this.mouth * 15 * 0.3;
+    const L = 66 * ext; // full length in painting pixels
+    const splitAt = 0.42; // where the tongue divides into two lobes
+    const sway = Math.sin(t * 7) * 2.5 * ext; // slow slither of the whole tongue
+    const scissor = Math.sin(t * 22) * 0.1 * ext; // the two tips flick against each other
 
-    // centre line: drops down out of the mouth with a fast serpentine wiggle
-    const pts = [];
-    for (let i = 0; i <= N; i++) {
-      const u = i / N;
-      pts.push([bx + Math.sin(t * 36 + u * 5) * u * 4.5 * ext, by + u * L]);
+    // Build a tapered ribbon along a centre line.
+    const ribbon = (pts, widthAt) => {
+      const left = [];
+      const right = [];
+      const n = pts.length - 1;
+      for (let i = 0; i <= n; i++) {
+        const [x0, y0] = pts[Math.max(0, i - 1)];
+        const [x1, y1] = pts[Math.min(n, i + 1)];
+        const a = Math.atan2(y1 - y0, x1 - x0);
+        const w = widthAt(i / n) / 2;
+        left.push([pts[i][0] - Math.sin(a) * w, pts[i][1] + Math.cos(a) * w]);
+        right.push([pts[i][0] + Math.sin(a) * w, pts[i][1] - Math.cos(a) * w]);
+      }
+      // rounded tip
+      const [tx, ty] = pts[n];
+      const [px, py] = pts[n - 1];
+      const ta = Math.atan2(ty - py, tx - px);
+      const tw = widthAt(1) / 2;
+      const path = new Path2D();
+      left.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
+      path.quadraticCurveTo(tx + Math.cos(ta) * tw * 2.2, ty + Math.sin(ta) * tw * 2.2, right[n][0], right[n][1]);
+      for (let i = n - 1; i >= 0; i--) path.lineTo(right[i][0], right[i][1]);
+      path.closePath();
+      return path;
+    };
+
+    // stem: wide where it leaves the mouth
+    const stemLen = L * splitAt;
+    const stem = [];
+    for (let i = 0; i <= 8; i++) {
+      const u = i / 8;
+      stem.push([mo.x + sway * u, by - 8 + u * (stemLen + 8)]);
     }
-    const left = [];
-    const right = [];
-    for (let i = 0; i <= N; i++) {
-      const u = i / N;
-      const w = 10 * (1 - u * 0.6);
-      const [x0, y0] = pts[Math.max(0, i - 1)];
-      const [x1, y1] = pts[Math.min(N, i + 1)];
-      const a = Math.atan2(y1 - y0, x1 - x0);
-      const nx = -Math.sin(a) * w * 0.5;
-      const ny = Math.cos(a) * w * 0.5;
-      left.push([pts[i][0] + nx, pts[i][1] + ny]);
-      right.push([pts[i][0] - nx, pts[i][1] - ny]);
-    }
+    const [sx, sy] = stem[8];
+
+    // two lobes, each curving outward a little and flicking
+    const lobes = [-1, 1].map((side) => {
+      const pts = [];
+      const lobeLen = L * (1 - splitAt);
+      for (let i = 0; i <= 12; i++) {
+        const u = i / 12;
+        const spread = side * (0.1 + scissor * side + u * 0.22);
+        pts.push([
+          sx + side * 3 + Math.sin(spread) * lobeLen * u + Math.sin(t * 9 + u * 3 + side) * u * 1.6 * ext,
+          sy - 7 + Math.cos(spread) * (lobeLen + 5) * u,
+        ]);
+      }
+      return { side, pts };
+    });
 
     ctx.save();
-    const g = ctx.createLinearGradient(0, by, 0, by + L);
-    g.addColorStop(0, "#5c0622");
-    g.addColorStop(0.4, "#b3173f");
-    g.addColorStop(1, "#e0325e");
-    ctx.fillStyle = g;
-    ctx.strokeStyle = "rgba(35,0,12,0.75)";
-    ctx.lineWidth = 0.8;
+    // Everything below the upper lip's edge: the tongue's root is hidden inside her mouth.
+    const open = this.mouth * 15;
+    const clip = new Path2D();
+    clip.moveTo(mo.x - 200, mo.lip + 400);
+    clip.lineTo(mo.x - 200, mo.lip);
+    for (let x = mo.x - mo.halfW; x <= mo.x + mo.halfW; x += 2) {
+      const u = (x - mo.x) / mo.halfW;
+      clip.lineTo(x, mo.lip - open * 0.3 * Math.pow(Math.cos((u * Math.PI) / 2), 1.6) + 0.5);
+    }
+    clip.lineTo(mo.x + 200, mo.lip);
+    clip.lineTo(mo.x + 200, mo.lip + 400);
+    clip.closePath();
+    ctx.clip(clip);
+
+    // soft shadow on the chin
+    ctx.globalAlpha = 0.28 * ext;
+    ctx.fillStyle = "#06020c";
     ctx.beginPath();
-    left.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
-    ctx.closePath();
+    ctx.ellipse(mo.x + 4 + sway, by + L * 0.62, 16, L * 0.42, 0, 0, Math.PI * 2);
+    ctx.filter = "blur(4px)";
     ctx.fill();
+    ctx.filter = "none";
+    ctx.globalAlpha = 1;
+
+    // flesh colour: deep rose inside the mouth, brighter pink towards the tips
+    const flesh = ctx.createLinearGradient(0, by - 3, 0, by + L);
+    flesh.addColorStop(0, "#6e1630");
+    flesh.addColorStop(0.25, "#b8324f");
+    flesh.addColorStop(0.7, "#d9566f");
+    flesh.addColorStop(1, "#e47487");
+    const edge = "rgba(70,6,26,0.65)";
+
+    const lobePaths = lobes.map(({ pts }) => ribbon(pts, (u) => 15 * (1 - u * 0.66)));
+    // fuller in the middle, like a real tongue, before it divides
+    const stemPath = ribbon(stem.slice(0, 8), (u) => 22 + Math.sin(u * Math.PI * 0.9) * 6);
+    // lobes first (with their outlines), then the stem on top, so the join is seamless
+    ctx.fillStyle = flesh;
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1;
+    for (const path of lobePaths) {
+      ctx.fill(path);
+      ctx.stroke(path);
+    }
+    ctx.fill(stemPath);
+    // roundness: shade the sides darker so it reads as a soft, fleshy shape
+    const body = new Path2D();
+    for (const path of [...lobePaths, stemPath]) body.addPath(path);
+    ctx.save();
+    ctx.clip(body);
+    const cx = mo.x + sway;
+    const shade = ctx.createLinearGradient(cx - 22, 0, cx + 22, 0);
+    shade.addColorStop(0, "rgba(60,0,22,0.45)");
+    shade.addColorStop(0.3, "rgba(60,0,22,0)");
+    shade.addColorStop(0.7, "rgba(60,0,22,0)");
+    shade.addColorStop(1, "rgba(60,0,22,0.45)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(cx - 40, by - 10, 80, L + 20);
+    ctx.restore();
+
+
+    // centre groove running down into the split
+    ctx.strokeStyle = "rgba(90,10,35,0.55)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(stem[1][0], stem[1][1]);
+    for (const [x, y] of stem.slice(2)) ctx.lineTo(x, y);
     ctx.stroke();
 
-    // centre groove + wet highlight
-    ctx.beginPath();
-    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.strokeStyle = "rgba(60,0,20,0.55)";
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.beginPath();
-    pts.slice(1, N - 3).forEach(([x, y], i) => (i ? ctx.lineTo(x - 2.2, y) : ctx.moveTo(x - 2.2, y)));
-    ctx.strokeStyle = "rgba(255,170,200,0.35)";
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    // the fork: two thin prongs that flick apart
-    const [tx, ty] = pts[N];
-    const [px, py] = pts[N - 1];
-    const dir = Math.atan2(ty - py, tx - px);
-    const spread = 0.42 + Math.sin(t * 48) * 0.18;
-    const prong = 13 * ext;
-    ctx.strokeStyle = "#d42a56";
+    // wet shine: a highlight on each lobe and the stem, plus a few glints
+    ctx.strokeStyle = "rgba(255,215,228,0.28)";
     ctx.lineCap = "round";
-    ctx.lineWidth = 3.2;
-    for (const side of [-1, 1]) {
-      const a = dir + side * spread;
+    ctx.lineWidth = 1.6;
+    for (const { side, pts } of lobes) {
       ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.quadraticCurveTo(
-        tx + Math.cos(a) * prong * 0.55,
-        ty + Math.sin(a) * prong * 0.55,
-        tx + Math.cos(a + side * 0.25) * prong,
-        ty + Math.sin(a + side * 0.25) * prong,
-      );
+      pts.slice(2, 9).forEach(([x, y], i) => (i ? ctx.lineTo(x - 3, y) : ctx.moveTo(x - 3, y))); // light from the left
       ctx.stroke();
+    }
+    ctx.beginPath();
+    stem.slice(3, 7).forEach(([x, y], i) => (i ? ctx.lineTo(x - 5, y) : ctx.moveTo(x - 5, y)));
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,240,245,0.7)";
+    for (const [i, side] of [[4, -1], [6, 1]]) {
+      const [x, y] = lobes[side < 0 ? 0 : 1].pts[i];
+      ctx.beginPath();
+      ctx.arc(x - 3, y, 1.1, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
