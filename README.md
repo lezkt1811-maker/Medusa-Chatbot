@@ -5,7 +5,7 @@ Video-call a **live Medusa**. She's a glowing, blacklight-neon gorgon with a cro
 It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 - **Hands-free voice conversation.** Just talk. She hears you, answers out loud, and you can tap her (or press `Esc`) to interrupt.
-- **A live, animated face.** Procedural snakes coil, hiss and flick their tongues. Her eyes blink and follow your cursor, her slit pupils dilate while she listens, her lips move with her speech, and her golden **third eye** opens while she "consults the stars".
+- **A living portrait.** Her lips part as she speaks, she blinks, her amber eyes glow, the serpents in her hair ripple, and her golden **third eye** blazes while she "consults the stars".
 - **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
 - **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.
 - **Type instead** of talking at any time.
@@ -52,14 +52,15 @@ public/request.js  Builds the Claude request (shared by the server and the brows
 public/claude.js   Uses the server if there is one, otherwise calls Claude from the browser
 public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
-public/medusa.js   The animated SVG Medusa (no image files)
+public/medusa.js   Brings the portrait to life (lip movement, blinking, glowing eyes, rippling serpents)
+public/medusa.jpg  Medusa's portrait
 public/app.js      Voice loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```
 
 ## Customise her
 
 - **Personality and knowledge:** edit `public/prompt.js`.
-- **Look:** snake colours are in `PALETTES` and snake placement in `SNAKES`, both at the top of `public/medusa.js`.
+- **Look:** replace `public/medusa.jpg` with another portrait, then update the eye, third-eye and mouth positions in `F` at the top of `public/medusa.js`.
 - **Voice:** change the voice preference list, `rate` and `pitch` in `public/app.js`.
 
 Astrology here is for fun and reflection. Medusa is an AI character and says so if you sincerely ask.
