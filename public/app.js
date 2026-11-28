@@ -1,6 +1,6 @@
 import { Medusa } from "./medusa.js";
 import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo } from "./claude.js";
-import { Voice, getElevenKey, setElevenKey } from "./voice.js";
+import { Voice, getElevenKey, setElevenKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -320,6 +320,7 @@ function tick() {
 async function startCall() {
   inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
+  preloadVoice();
   voice.configure({ serverTts: serverInfo().tts });
   call.classList.add("in-call");
   $("callBtn").title = "End call";
@@ -389,7 +390,7 @@ function askForKey(then) {
 $("keyForm").addEventListener("submit", (e) => {
   const key = $("keyInput").value.trim();
   if (e.submitter?.value === "cancel") return;
-  if (!key && !getKey()) {
+  if (document.body.classList.contains("byok") && !key && !getKey()) {
     e.preventDefault();
     $("keyInput").focus();
     return;
@@ -414,7 +415,43 @@ $("forgetKey").addEventListener("click", () => {
 $("keyBtn").addEventListener("click", () => askForKey(null));
 detectMode().then((m) => {
   call.classList.toggle("byok", m === "browser");
+  document.body.classList.toggle("byok", m === "browser");
   call.classList.toggle("has-key", !!getKey());
+});
+
+// ---------- free in-browser voice ----------
+for (const v of KOKORO_VOICES) $("voiceSelect").add(new Option(v.label, v.id));
+$("voiceSelect").value = getKokoroVoice();
+$("voiceSelect").addEventListener("change", () => setKokoroVoice($("voiceSelect").value));
+
+let voiceReady = false;
+function preloadVoice() {
+  voice.preload((s) => {
+    if (s.type === "progress" && !voiceReady) note(`Downloading Medusa's voice… ${s.progress}% (one time only)`, 2500);
+    else if (s.type === "ready") {
+      voiceReady = true;
+      note("Medusa's voice is ready 🐍", 3000);
+    } else if (s.type === "error") {
+      console.warn("Free voice failed to load:", s.message);
+      note("Couldn't load the free voice · using the browser voice", 5000);
+    }
+  });
+}
+// Start the one-time download right away unless the visitor asked to save data.
+if (!navigator.connection?.saveData) preloadVoice();
+
+$("previewVoice").addEventListener("click", () => {
+  voice.unlock();
+  if (!voiceReady) {
+    preloadVoice();
+    $("previewVoice").textContent = "Loading…";
+    setTimeout(() => ($("previewVoice").textContent = "▶ Hear"), 2500);
+    return;
+  }
+  voice.cancel();
+  voice.speak("Mmm. Come closer, mortal. The stars have been whispering about you.", {
+    onlevel: (l) => medusa.setLevel(l),
+  });
 });
 
 $("micBtn").addEventListener("click", () => {

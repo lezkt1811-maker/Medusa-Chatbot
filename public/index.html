@@ -30,7 +30,7 @@
           Medusa <span class="muted">· Oracle of ⛎ Ophiuchus</span>
         </div>
         <div class="top-right">
-          <button id="keyBtn" class="key-btn" type="button" title="Your Anthropic API key">🔑</button>
+          <button id="keyBtn" class="key-btn" type="button" title="Voice & keys" aria-label="Settings: voice and keys">⚙️</button>
           <div class="timer" id="timer">00:00</div>
         </div>
       </header>
@@ -76,12 +76,19 @@
   <dialog id="keyDialog" class="key-dialog">
     <form id="keyForm" method="dialog">
       <h2>🐍 Wake Medusa</h2>
-      <p>This page runs entirely in your browser, so Medusa needs your own <strong>Anthropic API key</strong> to speak.</p>
-      <label class="field-label" for="keyInput">Anthropic API key <span class="req">required</span></label>
-      <input id="keyInput" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" />
-      <label class="field-label" for="elevenInput">ElevenLabs API key <span class="opt">optional · gives her a real human voice</span></label>
+      <div class="anthropic-field">
+        <p>This page runs entirely in your browser, so Medusa needs your own <strong>Anthropic API key</strong> to think.</p>
+        <label class="field-label" for="keyInput">Anthropic API key <span class="req">required</span></label>
+        <input id="keyInput" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" />
+      </div>
+      <label class="field-label" for="voiceSelect">Her voice <span class="opt">free · runs in your browser</span></label>
+      <div class="voice-row">
+        <select id="voiceSelect"></select>
+        <button type="button" id="previewVoice">▶ Hear</button>
+      </div>
+      <label class="field-label" for="elevenInput">ElevenLabs API key <span class="opt">optional · premium voices instead</span></label>
       <input id="elevenInput" type="password" placeholder="Optional: ElevenLabs API key" autocomplete="off" spellcheck="false" />
-      <p class="fine">Keys are stored only in this browser and sent only to <code>api.anthropic.com</code> and <code>api.elevenlabs.io</code>, billed to your own accounts. Get keys at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> and <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io</a> (free tier available). Without an ElevenLabs key she uses your browser's voice.</p>
+      <p class="fine">Keys are stored only in this browser and sent only to <code>api.anthropic.com</code> and <code>api.elevenlabs.io</code>, billed to your own accounts. Get keys at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> and <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io</a> (free tier available). Without one she uses the free voice above (about 90&nbsp;MB, downloaded once).</p>
       <div class="key-actions">
         <button type="button" id="forgetKey" class="link">Forget saved keys</button>
         <span class="spacer"></span>

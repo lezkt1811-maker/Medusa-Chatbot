@@ -11,7 +11,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **Type instead** of talking at any time.
 - **Ophiuchus knowledge.** The 13-sign dates, tropical vs. sidereal vs. astronomical astrology, precession, the Asclepius myth (and how *Medusa's own blood* let him raise the dead), the stars of Ophiuchus, and which constellation the Sun is in today.
 
-- **A real human voice.** Add an ElevenLabs key and she speaks with a realistic voice ("Charlotte" by default), and her lips follow the actual sound. Without one she uses the most natural voice your browser has.
+- **A free, natural voice.** She speaks with Kokoro, an open-source neural voice that runs right in the browser: no key, no account, no cost. Pick her voice in ⚙️ settings: Bella 🔥 (sultry, the default), Nicole 🎧 (breathy whisper), Heart, Emma or Sky. The model (~90 MB) downloads once and is cached; her lips follow the actual sound. Optionally, add an ElevenLabs key for premium voices.
 
 Powered by **Claude Opus 5.5** via the Anthropic API.
 
@@ -58,7 +58,8 @@ public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
 public/medusa.js   Brings the portrait to life (lip movement, blinking, glowing eyes, rippling serpents)
 public/medusa.jpg  Medusa's portrait
-public/voice.js    Her voice: ElevenLabs (lip-synced to the audio) or the browser's best voice
+public/voice.js    Her voice: free Kokoro voice, optional ElevenLabs, browser voice as fallback
+public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
 public/app.js      Call loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```
 
@@ -66,6 +67,6 @@ public/app.js      Call loop: listening, streaming, sentence-by-sentence speech,
 
 - **Personality and knowledge:** edit `public/prompt.js`.
 - **Look:** replace `public/medusa.jpg` with another portrait, then update the eye, third-eye and mouth positions in `F` at the top of `public/medusa.js`.
-- **Voice:** pick any voice in your ElevenLabs Voice Library and set its ID as `DEFAULT_VOICE_ID` in `public/voice.js` (or `ELEVENLABS_VOICE_ID` for the server).
+- **Voice:** change the free voices in `KOKORO_VOICES` (and the default in `getKokoroVoice`) in `public/voice.js`. For ElevenLabs, set `DEFAULT_VOICE_ID` there (or `ELEVENLABS_VOICE_ID` for the server).
 
 Astrology here is for fun and reflection. Medusa is an AI character and says so if you sincerely ask.
