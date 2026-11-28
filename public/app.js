@@ -65,6 +65,12 @@ function speak(sentence) {
   let done = false;
   voice.speak(sentence, {
     onstart: () => {
+      if (turnStart) {
+        const secs = ((performance.now() - turnStart) / 1000).toFixed(1);
+        console.info(`Medusa started speaking ${secs}s after you finished`);
+        turnStart = 0;
+        note(`⚡ answered in ${secs}s`, 2500);
+      }
       setState("speaking");
       spokenSoFar += (spokenSoFar ? " " : "") + sentence;
       showHer(spokenSoFar);
@@ -145,14 +151,15 @@ if (recognition) {
     capYou.textContent = (finalBuffer + interim).trim();
     if (capYou.textContent) capHer.textContent = "";
     clearTimeout(silenceTimer);
-    // a short pause after you finish speaking = your turn is over
+    // A short pause after you speak = your turn is over. Don't wait for the browser to
+    // "finalize" the words (that can take another second); use what it heard so far.
+    const heard = (finalBuffer + interim).trim();
     silenceTimer = setTimeout(() => {
-      const text = finalBuffer.trim();
-      if (text) {
+      if (heard && state === "listening") {
         finalBuffer = "";
-        sendUserMessage(text);
+        sendUserMessage(heard);
       }
-    }, interim ? 1100 : 650);
+    }, 750);
   };
   recognition.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
@@ -242,7 +249,9 @@ function interrupt() {
   if (said && history.at(-1)?.role === "user") history.push({ role: "assistant", content: said + " —" });
 }
 
+let turnStart = 0; // when you finished talking, to measure how fast she answers
 async function sendUserMessage(text) {
+  turnStart = performance.now();
   if (!inCall) return;
   if (state === "speaking" || state === "thinking") interrupt();
   stopListening();
@@ -438,7 +447,7 @@ function preloadVoice() {
     if (s.type === "progress" && !voiceReady) note(`Downloading Medusa's voice… ${s.progress}% (one time only)`, 2500);
     else if (s.type === "ready") {
       voiceReady = true;
-      console.info(`Kokoro voice ready (${s.threads} thread${s.threads === 1 ? "" : "s"})`);
+      console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
       note("Medusa's voice is ready 🐍", 3000);
     } else if (s.type === "error") {
       console.warn("Free voice failed to load:", s.message);
