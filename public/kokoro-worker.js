@@ -2,7 +2,8 @@
 // face keeps animating smoothly while her voice is being generated.
 // The model (~90 MB) downloads once and is then cached by the browser.
 
-const KOKORO_URL = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
+// Served from this site (not a CDN) so its helper threads are allowed to start.
+const KOKORO_URL = new URL("./vendor/kokoro.web.js", import.meta.url).href;
 const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 
 let tts = null;
@@ -38,10 +39,10 @@ function load() {
           if (total > 5e6) self.postMessage({ type: "progress", progress: Math.round((loaded / total) * 100) });
         },
       });
-      self.postMessage({ type: "ready" });
+      self.postMessage({ type: "ready", threads: self.crossOriginIsolated ? navigator.hardwareConcurrency : 1 });
       pump();
     } catch (err) {
-      self.postMessage({ type: "error", message: String(err?.message || err) });
+      self.postMessage({ type: "error", message: String(err?.message || err), isolated: self.crossOriginIsolated });
     }
   })();
 }

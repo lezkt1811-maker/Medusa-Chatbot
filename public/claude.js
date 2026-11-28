@@ -29,6 +29,12 @@ export async function detectMode() {
   return (mode = "browser");
 }
 
+/** Load the Claude SDK ahead of time so the first reply isn't delayed by it. */
+export function warmup() {
+  if (mode === "browser") sdkPromise ||= import(SDK_URL).catch((e) => ((sdkPromise = null), Promise.reject(e)));
+  sdkPromise?.catch(() => {});
+}
+
 export function getKey() {
   try {
     return localStorage.getItem(KEY_STORE) || memoryKey;

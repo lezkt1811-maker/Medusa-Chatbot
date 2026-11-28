@@ -7,7 +7,30 @@
   <meta name="description" content="Video-call a live Medusa who knows everything about Ophiuchus and 13-sign astrology." />
   <meta name="theme-color" content="#07041a" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐍</text></svg>" />
+  <script>
+    // Enable multi-core voice generation (see coi-sw.js). Chromium browsers only, since they
+    // support the "credentialless" mode this relies on. Reloads once, on the very first visit.
+    (() => {
+      try {
+        if (window.crossOriginIsolated || !window.isSecureContext || !("serviceWorker" in navigator)) return;
+        if (!navigator.userAgentData || localStorage.getItem("medusa.noIsolation")) return;
+        navigator.serviceWorker.register("coi-sw.js").then(() => {
+          if (navigator.serviceWorker.controller) return; // controlled but not isolated: don't loop
+          navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (!sessionStorage.getItem("medusa.coiReloaded")) {
+              sessionStorage.setItem("medusa.coiReloaded", "1");
+              location.reload();
+            }
+          });
+        });
+      } catch {}
+    })();
+  </script>
   <link rel="stylesheet" href="style.css" />
+  <!-- open connections early so her first reply and voice start faster -->
+  <link rel="preconnect" href="https://api.anthropic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://huggingface.co" crossorigin />
 </head>
 <body>
   <main id="call" class="call" data-state="idle">

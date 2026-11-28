@@ -1,5 +1,5 @@
 import { Medusa } from "./medusa.js";
-import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo } from "./claude.js";
+import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, warmup } from "./claude.js";
 import { Voice, getElevenKey, setElevenKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -152,7 +152,7 @@ if (recognition) {
         finalBuffer = "";
         sendUserMessage(text);
       }
-    }, interim ? 1600 : 900);
+    }, interim ? 1100 : 650);
   };
   recognition.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
@@ -260,12 +260,19 @@ async function sendUserMessage(text) {
   const ctrl = new AbortController();
   abortCtrl = ctrl;
   let sentenceBuf = "";
+  let chunks = 0;
   const flushSentences = (final = false) => {
-    // speak complete sentences as soon as they arrive
-    const re = /^([\s\S]*?[.!?…]+["”')\]]*)(\s+|$)/;
+    // Speak as soon as possible: the very first chunk can be a short clause
+    // (ending in , ; : or a dash) so her voice starts sooner; after that, whole sentences.
+    const sentence = /^([\s\S]*?[.!?…]+["”')\]]*)(\s+|$)/;
+    const clause = /^([\s\S]{18,}?[,;:—–])(\s+)/;
     let m;
-    while ((m = sentenceBuf.match(re)) && (m[2] || final)) {
+    for (;;) {
+      m = sentenceBuf.match(sentence);
+      if (!(m && (m[2] || final))) m = chunks === 0 || sentenceBuf.length > 140 ? sentenceBuf.match(clause) : null;
+      if (!m) break;
       speak(m[1]);
+      chunks++;
       sentenceBuf = sentenceBuf.slice(m[0].length);
     }
     if (final && sentenceBuf.trim()) {
@@ -417,6 +424,7 @@ detectMode().then((m) => {
   call.classList.toggle("byok", m === "browser");
   document.body.classList.toggle("byok", m === "browser");
   call.classList.toggle("has-key", !!getKey());
+  warmup();
 });
 
 // ---------- free in-browser voice ----------
@@ -430,10 +438,21 @@ function preloadVoice() {
     if (s.type === "progress" && !voiceReady) note(`Downloading Medusa's voice… ${s.progress}% (one time only)`, 2500);
     else if (s.type === "ready") {
       voiceReady = true;
+      console.info(`Kokoro voice ready (${s.threads} thread${s.threads === 1 ? "" : "s"})`);
       note("Medusa's voice is ready 🐍", 3000);
     } else if (s.type === "error") {
       console.warn("Free voice failed to load:", s.message);
-      note("Couldn't load the free voice · using the browser voice", 5000);
+      if (s.isolated) {
+        // Multi-core mode didn't work on this device: switch it off and retry single-core.
+        try {
+          localStorage.setItem("medusa.noIsolation", "1");
+        } catch {}
+        navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
+        if (!inCall) return location.reload();
+        note("Voice hiccup · it'll be fixed next time you open the page", 6000);
+      } else {
+        note("Couldn't load the free voice · using the browser voice", 5000);
+      }
     }
   });
 }
