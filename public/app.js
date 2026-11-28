@@ -9,9 +9,7 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
-const GREETING =
-  "Ahh, a visitor. Relax, mortal, my gaze can't turn you to stone through a screen. " +
-  "I am Medusa, oracle of the thirteenth sign, Ophiuchus. Tell me your birthday, and I'll tell you which constellation the Sun was really in.";
+const GREETING = "Ahh, a visitor, tell me your birthday, mortal, and I'll reveal your true sign.";
 
 const STATUS_TEXT = {
   idle: "Mic muted · tap the mic or type",

@@ -47,7 +47,7 @@ export function buildParams(messages, model = DEFAULT_MODEL) {
   });
   return {
     model,
-    max_tokens: 2048,
+    max_tokens: 300, // one-sentence replies; also stops runaway rambling
     // Fastest possible first word on a live call: no thinking step, low effort.
     thinking: { type: "disabled" },
     output_config: { effort: "low" },
