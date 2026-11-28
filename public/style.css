@@ -198,6 +198,9 @@ body {
 .key-dialog form { padding: 22px; }
 .key-dialog h2 { margin: 0 0 8px; font-size: 20px; }
 .key-dialog p { margin: 0 0 14px; line-height: 1.45; color: #e2d8fa; }
+.key-dialog .field-label { display: block; margin: 4px 0 6px; font-size: 13px; font-weight: 600; }
+.key-dialog .field-label .req { color: var(--neon-pink); font-weight: 400; }
+.key-dialog .field-label .opt { color: var(--muted); font-weight: 400; }
 .key-dialog .fine { font-size: 13px; color: var(--muted); }
 .key-dialog a { color: var(--neon-teal); }
 .key-dialog input {

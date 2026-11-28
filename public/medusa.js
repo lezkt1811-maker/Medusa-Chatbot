@@ -46,6 +46,8 @@ export class Medusa {
     this.m = { ...MOTION.idle };
     this.mouth = 0;
     this.energy = 0;
+    this.level = 0;
+    this.levelAt = -Infinity; // no live audio yet
     this.t = 0;
     this.last = performance.now();
     this.nextBlink = this.last + 1800;
@@ -74,6 +76,11 @@ export class Medusa {
   // ---------- public API ----------
   setState(state) {
     if (MOTION[state]) this.state = state;
+  }
+  /** Loudness of her voice right now (0..1), when real audio is playing. */
+  setLevel(level) {
+    this.level = Number.isFinite(level) ? level : 0;
+    this.levelAt = performance.now();
   }
   pulseMouth(strength = 1) {
     this.energy = Math.min(1.2, this.energy + 0.7 * strength);
@@ -262,16 +269,23 @@ export class Medusa {
   drawMouth(ctx, t, dt) {
     this.energy = Math.max(0, this.energy - dt * 3.2);
     let target = 0;
-    if (this.state === "speaking") {
+    let rate = 16;
+    const live = performance.now() - this.levelAt < 200;
+    if (live) {
+      // follow the loudness of her actual voice
+      target = Math.min(1, this.level * 1.15);
+      rate = 24;
+    } else if (this.state === "speaking") {
       const wobble = 0.3 + 0.35 * Math.abs(Math.sin(t * 12.5)) * Math.abs(Math.sin(t * 4.3 + 1));
       target = Math.min(1, wobble * 0.75 + this.energy * 0.55);
     }
-    this.mouth = lerp(this.mouth, target, dt * 16);
+    this.mouth = lerp(this.mouth, target, Math.min(1, dt * rate));
+    if (!Number.isFinite(this.mouth)) this.mouth = 0;
     const m = this.mouth;
     if (m < 0.02) return;
 
     const mo = F.mouth;
-    const open = m * 12; // pixels in painting space, at the centre of the mouth
+    const open = m * 15; // pixels in painting space, at the centre of the mouth
     const col = 1;
     const x0 = mo.x - mo.halfW;
     const x1 = mo.x + mo.halfW;
@@ -291,6 +305,23 @@ export class Medusa {
     grad.addColorStop(1, "#38081a");
     ctx.fillStyle = grad;
     ctx.fill();
+
+    // a soft row of upper teeth, peeking out once the mouth is open enough
+    if (open > 4) {
+      ctx.beginPath();
+      const span = mo.halfW * 0.62;
+      for (let x = mo.x - span; x <= mo.x + span; x += col) ctx.lineTo(x, mo.lip - offAt(x) * 0.3 - 0.5);
+      for (let x = mo.x + span; x >= mo.x - span; x -= col) ctx.lineTo(x, mo.lip - offAt(x) * 0.3 + offAt(x) * 0.32);
+      ctx.closePath();
+      const tg = ctx.createLinearGradient(mo.x - span, 0, mo.x + span, 0);
+      const a = Math.min(0.55, (open - 4) / 8);
+      tg.addColorStop(0, "rgba(200,185,200,0)");
+      tg.addColorStop(0.25, `rgba(214,200,212,${a.toFixed(2)})`);
+      tg.addColorStop(0.75, `rgba(214,200,212,${a.toFixed(2)})`);
+      tg.addColorStop(1, "rgba(200,185,200,0)");
+      ctx.fillStyle = tg;
+      ctx.fill();
+    }
     ctx.restore();
 
     // warp the lips column by column: the lower lip and chin stretch down,

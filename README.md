@@ -11,13 +11,15 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **Type instead** of talking at any time.
 - **Ophiuchus knowledge.** The 13-sign dates, tropical vs. sidereal vs. astronomical astrology, precession, the Asclepius myth (and how *Medusa's own blood* let him raise the dead), the stars of Ophiuchus, and which constellation the Sun is in today.
 
+- **A real human voice.** Add an ElevenLabs key and she speaks with a realistic voice ("Charlotte" by default), and her lips follow the actual sound. Without one she uses the most natural voice your browser has.
+
 Powered by **Claude Opus 5.5** via the Anthropic API.
 
 ## Try it on GitHub Pages
 
 **https://lezkt1811-maker.github.io/Medusa-Chatbot/**
 
-GitHub Pages only hosts static files, so there's no server to keep an API key secret. On Pages, Medusa asks each visitor for **their own Anthropic API key** (🔑 button, top right). The key is stored only in that visitor's browser, sent only to `api.anthropic.com`, and calls are billed to their own account. Use "Forget saved key" to remove it.
+GitHub Pages only hosts static files, so there's no server to keep an API key secret. On Pages, Medusa asks each visitor for **their own Anthropic API key** (🔑 button, top right), plus an optional **ElevenLabs API key** for her realistic voice (ElevenLabs has a free tier). The key is stored only in that visitor's browser, sent only to `api.anthropic.com`, and calls are billed to their own account. Use "Forget saved key" to remove it.
 
 To publish: in the repo go to **Settings → Pages**, set **Source: Deploy from a branch**, **Branch: `main` / `(root)`**, and save. The root `index.html` forwards visitors to the app in `public/`.
 
@@ -41,6 +43,8 @@ Environment variables:
 | `ANTHROPIC_API_KEY` | (required) | Your Claude API key |
 | `MEDUSA_MODEL` | `claude-opus-5-5` | Model to use |
 | `PORT` | `3000` | Server port |
+| `ELEVENLABS_API_KEY` | (optional) | Gives her a realistic ElevenLabs voice |
+| `ELEVENLABS_VOICE_ID` | `XB0fDUnXU5powFXDhCwa` (Charlotte) | Any ElevenLabs voice ID |
 
 ## Project layout
 
@@ -54,13 +58,14 @@ public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
 public/medusa.js   Brings the portrait to life (lip movement, blinking, glowing eyes, rippling serpents)
 public/medusa.jpg  Medusa's portrait
-public/app.js      Voice loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
+public/voice.js    Her voice: ElevenLabs (lip-synced to the audio) or the browser's best voice
+public/app.js      Call loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```
 
 ## Customise her
 
 - **Personality and knowledge:** edit `public/prompt.js`.
 - **Look:** replace `public/medusa.jpg` with another portrait, then update the eye, third-eye and mouth positions in `F` at the top of `public/medusa.js`.
-- **Voice:** change the voice preference list, `rate` and `pitch` in `public/app.js`.
+- **Voice:** pick any voice in your ElevenLabs Voice Library and set its ID as `DEFAULT_VOICE_ID` in `public/voice.js` (or `ELEVENLABS_VOICE_ID` for the server).
 
 Astrology here is for fun and reflection. Medusa is an AI character and says so if you sincerely ask.

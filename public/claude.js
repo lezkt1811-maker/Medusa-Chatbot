@@ -8,6 +8,9 @@ const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm";
 const KEY_STORE = "medusa.anthropicKey";
 
 let mode = null;
+let info = {};
+/** What the server (if any) offers, e.g. { tts: true } when it has an ElevenLabs key. */
+export const serverInfo = () => info;
 let memoryKey = ""; // used when localStorage is unavailable (private mode, etc.)
 let sdkPromise = null;
 
@@ -15,7 +18,11 @@ export async function detectMode() {
   if (mode) return mode;
   try {
     const res = await fetch("api/health", { cache: "no-store" });
-    if (res.ok && (await res.json()).ok) return (mode = "server");
+    const data = res.ok ? await res.json() : null;
+    if (data?.ok) {
+      info = data;
+      return (mode = "server");
+    }
   } catch {
     /* no server: static hosting */
   }

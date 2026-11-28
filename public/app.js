@@ -1,5 +1,6 @@
 import { Medusa } from "./medusa.js";
-import { streamReply, detectMode, getKey, setKey, clearKey, KeyError } from "./claude.js";
+import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo } from "./claude.js";
+import { Voice, getElevenKey, setElevenKey } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -32,74 +33,52 @@ let callStart = 0;
 let abortCtrl = null; // in-flight /api/chat request
 let replyDone = true; // server finished streaming the current reply
 let pendingUtterances = 0;
-const liveUtterances = new Set(); // keep references (Chrome GC drops their events otherwise)
 let spokenSoFar = "";
 let replyText = "";
 
+let noteUntil = 0;
 function setState(s) {
   state = s;
   call.dataset.state = s;
   medusa.setState(s === "idle" ? "idle" : s);
-  statusEl.textContent = STATUS_TEXT[s] || "";
+  if (Date.now() > noteUntil) statusEl.textContent = STATUS_TEXT[s] || "";
+}
+/** Show a notice in the status pill for a few seconds. */
+function note(text, ms = 5000) {
+  statusEl.textContent = text;
+  noteUntil = Date.now() + ms;
+  setTimeout(() => {
+    if (Date.now() >= noteUntil) statusEl.textContent = STATUS_TEXT[state] || "";
+  }, ms + 50);
 }
 
-// ---------- speech output (text-to-speech) ----------
-const tts = "speechSynthesis" in window ? window.speechSynthesis : null;
-let voice = null;
-function pickVoice() {
-  if (!tts) return;
-  const voices = tts.getVoices().filter((v) => v.lang?.toLowerCase().startsWith("en"));
-  const prefs = [/google uk english female/i, /aria/i, /jenny/i, /serena/i, /samantha/i, /karen/i, /moira/i, /female/i, /zira/i, /google us english/i];
-  for (const p of prefs) {
-    const v = voices.find((x) => p.test(x.name));
-    if (v) return (voice = v);
-  }
-  voice = voices[0] || null;
-}
-if (tts) {
-  pickVoice();
-  tts.onvoiceschanged = pickVoice;
-}
-
+// ---------- speech output ----------
+const voice = new Voice();
+voice.onError = (err) => {
+  console.warn(err);
+  note(`${err.message} · using the browser voice for now`);
+};
 function speak(sentence) {
   sentence = sentence.trim();
   if (!sentence) return;
-  if (!tts) {
-    // no TTS: captions only
-    spokenSoFar += (spokenSoFar ? " " : "") + sentence;
-    showHer(spokenSoFar);
-    return;
-  }
-  const u = new SpeechSynthesisUtterance(sentence);
-  if (voice) u.voice = voice;
-  u.rate = 0.98;
-  u.pitch = 0.82;
   pendingUtterances++;
-  liveUtterances.add(u);
-  let started = false;
-  u.onstart = () => {
-    started = true;
-    setState("speaking");
-    spokenSoFar += (spokenSoFar ? " " : "") + sentence;
-    showHer(spokenSoFar);
-    medusa.pulseMouth(1);
-  };
-  u.onboundary = (e) => {
-    if (e.name === "word" || e.name === undefined) medusa.pulseMouth(0.8);
-  };
-  const finish = () => {
-    if (!started && liveUtterances.has(u)) {
-      // speech failed (e.g. no voices installed): still show it as a caption
+  let done = false;
+  voice.speak(sentence, {
+    onstart: () => {
+      setState("speaking");
       spokenSoFar += (spokenSoFar ? " " : "") + sentence;
       showHer(spokenSoFar);
-    }
-    liveUtterances.delete(u);
-    pendingUtterances = Math.max(0, pendingUtterances - 1);
-    maybeBackToListening();
-  };
-  u.onend = finish;
-  u.onerror = finish;
-  tts.speak(u);
+      medusa.pulseMouth(1);
+    },
+    onword: () => medusa.pulseMouth(0.8),
+    onlevel: (level) => medusa.setLevel(level),
+    onend: () => {
+      if (done) return;
+      done = true;
+      pendingUtterances = Math.max(0, pendingUtterances - 1);
+      maybeBackToListening();
+    },
+  });
 }
 
 function showHer(text) {
@@ -255,8 +234,7 @@ function snapshot() {
 function interrupt() {
   abortCtrl?.abort();
   abortCtrl = null;
-  if (tts) tts.cancel();
-  liveUtterances.clear();
+  voice.cancel();
   pendingUtterances = 0;
   replyDone = true;
   // remember what she actually managed to say
@@ -305,7 +283,6 @@ async function sendUserMessage(text) {
         if (abortCtrl !== ctrl) return;
         replyText += data;
         sentenceBuf += data;
-        if (!tts) showHer(replyText);
         flushSentences();
       },
     });
@@ -314,7 +291,6 @@ async function sendUserMessage(text) {
       abortCtrl = null;
       history.push({ role: "assistant", content: replyText.trim() || "…" });
       replyDone = true;
-      if (!tts) setState("speaking");
       maybeBackToListening();
     }
   } catch (err) {
@@ -343,6 +319,8 @@ function tick() {
 
 async function startCall() {
   inCall = true;
+  voice.unlock(); // we're inside the tap, so audio may start
+  voice.configure({ serverTts: serverInfo().tts });
   call.classList.add("in-call");
   $("callBtn").title = "End call";
   callStart = Date.now();
@@ -366,7 +344,6 @@ async function startCall() {
   capYou.textContent = "";
   setState("speaking");
   GREETING.match(/[^.!?]+[.!?]+/g).forEach(speak);
-  if (!tts) setTimeout(maybeBackToListening, 1200);
   if (!recognition) statusEl.textContent = "Voice input isn't supported in this browser · type instead";
 }
 
@@ -404,13 +381,23 @@ let afterKey = null;
 function askForKey(then) {
   afterKey = then;
   $("keyInput").value = "";
+  $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-...";
+  $("elevenInput").value = "";
+  $("elevenInput").placeholder = getElevenKey() ? "Saved ✓ (leave blank to keep)" : "Optional: ElevenLabs API key";
   $("keyDialog").showModal();
 }
 $("keyForm").addEventListener("submit", (e) => {
   const key = $("keyInput").value.trim();
   if (e.submitter?.value === "cancel") return;
-  if (!key) return e.preventDefault();
-  setKey(key);
+  if (!key && !getKey()) {
+    e.preventDefault();
+    $("keyInput").focus();
+    return;
+  }
+  if (key) setKey(key);
+  const eleven = $("elevenInput").value.trim();
+  if (eleven) setElevenKey(eleven);
+  if (inCall) voice.configure({ serverTts: serverInfo().tts });
   call.classList.add("has-key");
   const next = afterKey;
   afterKey = null;
@@ -418,9 +405,11 @@ $("keyForm").addEventListener("submit", (e) => {
 });
 $("forgetKey").addEventListener("click", () => {
   clearKey();
+  setElevenKey("");
+  if (inCall) voice.configure({ serverTts: serverInfo().tts });
   call.classList.remove("has-key");
   $("keyDialog").close();
-  capHer.textContent = "Key forgotten. It's no longer stored in this browser.";
+  capHer.textContent = "Keys forgotten. They're no longer stored in this browser.";
 });
 $("keyBtn").addEventListener("click", () => askForKey(null));
 detectMode().then((m) => {
