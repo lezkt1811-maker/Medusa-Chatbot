@@ -2,7 +2,8 @@
 // turns the call history into a Claude Messages API request.
 import { MEDUSA_SYSTEM_PROMPT } from "./prompt.js";
 
-export const DEFAULT_MODEL = "claude-opus-5-5";
+// Haiku: the fastest Claude model, so Medusa answers quickly on a live call.
+export const DEFAULT_MODEL = "claude-haiku-5-5";
 const MAX_TURNS = 40; // keep the call history bounded
 const JPEG_PREFIX = "data:image/jpeg;base64,";
 
@@ -36,7 +37,7 @@ export function buildMessages(history, snapshot) {
   return turns;
 }
 
-/** Full streaming request body for client.beta.messages.stream(). */
+/** Full streaming request body for client.messages.stream(). */
 export function buildParams(messages, model = DEFAULT_MODEL) {
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -47,11 +48,8 @@ export function buildParams(messages, model = DEFAULT_MODEL) {
   return {
     model,
     max_tokens: 2048,
-    // Low effort keeps a voice call snappy; replies are short and conversational.
+    // Low effort keeps a voice call snappy: the model can skip thinking on simple turns.
     output_config: { effort: "low" },
-    // If a safety classifier declines, the API retries on a fallback model in the same call.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     system: [
       // The big persona + astrology block is stable, so it is cached across turns.
       { type: "text", text: MEDUSA_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },

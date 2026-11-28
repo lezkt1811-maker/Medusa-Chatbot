@@ -13,7 +13,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 - **A free, natural voice.** She speaks with Kokoro, an open-source neural voice that runs right in the browser: no key, no account, no cost. Pick her voice in ⚙️ settings: Bella 🔥 (sultry, the default), Nicole 🎧 (breathy whisper), Heart, Emma or Sky. The model (~90 MB) downloads once and is cached; her lips follow the actual sound. Optionally, add an ElevenLabs key for premium voices.
 
-Powered by **Claude Opus 5.5** via the Anthropic API.
+Powered by **Claude Haiku 5.5**, the fastest Claude model, via the Anthropic API.
 
 ## Try it on GitHub Pages
 
@@ -41,7 +41,7 @@ Environment variables:
 | Variable | Default | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | (required) | Your Claude API key |
-| `MEDUSA_MODEL` | `claude-opus-5-5` | Model to use |
+| `MEDUSA_MODEL` | `claude-haiku-5-5` | Model to use |
 | `PORT` | `3000` | Server port |
 | `ELEVENLABS_API_KEY` | (optional) | Gives her a realistic ElevenLabs voice |
 | `ELEVENLABS_VOICE_ID` | `XB0fDUnXU5powFXDhCwa` (Charlotte) | Any ElevenLabs voice ID |

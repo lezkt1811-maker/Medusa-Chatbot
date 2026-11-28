@@ -118,7 +118,7 @@ async function viaBrowser({ history, snapshot, signal, onText }) {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
 
   try {
-    const stream = client.beta.messages.stream(buildParams(buildMessages(history, snapshot)), { signal });
+    const stream = client.messages.stream(buildParams(buildMessages(history, snapshot)), { signal });
     for await (const event of stream) {
       if (event.type === "content_block_delta" && event.delta.type === "text_delta") onText(event.delta.text);
     }
