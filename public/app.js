@@ -1,4 +1,5 @@
 import { Medusa } from "./medusa.js";
+import { streamReply, detectMode, getKey, setKey, clearKey, KeyError } from "./claude.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -296,42 +297,18 @@ async function sendUserMessage(text) {
   };
 
   try {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ history, snapshot: snapshot() }),
+    await streamReply({
+      history,
+      snapshot: snapshot(),
       signal: ctrl.signal,
+      onText: (data) => {
+        if (abortCtrl !== ctrl) return;
+        replyText += data;
+        sentenceBuf += data;
+        if (!tts) showHer(replyText);
+        flushSentences();
+      },
     });
-    if (!res.ok || !res.body) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `HTTP ${res.status}`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let idx;
-      while ((idx = buf.indexOf("\n\n")) !== -1) {
-        const raw = buf.slice(0, idx);
-        buf = buf.slice(idx + 2);
-        const event = raw.match(/^event: (.*)$/m)?.[1];
-        const dataLine = raw.match(/^data: (.*)$/m)?.[1];
-        if (!event || dataLine === undefined) continue;
-        const data = JSON.parse(dataLine);
-        if (event === "text") {
-          replyText += data;
-          sentenceBuf += data;
-          if (!tts) showHer(replyText);
-          flushSentences();
-        } else if (event === "error") {
-          throw new Error(data.message);
-        }
-      }
-    }
     flushSentences(true);
     if (abortCtrl === ctrl) {
       abortCtrl = null;
@@ -346,6 +323,13 @@ async function sendUserMessage(text) {
     replyDone = true;
     history.pop(); // drop the unanswered user turn so they can retry
     capHer.textContent = `⚠ ${err.message}`;
+    if (err instanceof KeyError) {
+      if (err.code === "bad-key") clearKey();
+      stopListening();
+      setState("idle");
+      askForKey(() => startListening());
+      return;
+    }
     if (micOn && recognition) startListening();
     else setState("idle");
   }
@@ -409,7 +393,40 @@ function openTyping(open) {
 }
 
 // ---------- controls ----------
-$("callBtn").addEventListener("click", () => (inCall ? endCall() : startCall()));
+$("callBtn").addEventListener("click", async () => {
+  if (inCall) return endCall();
+  if ((await detectMode()) === "browser" && !getKey()) return askForKey(startCall);
+  startCall();
+});
+
+// ---------- API key (GitHub Pages / static hosting only) ----------
+let afterKey = null;
+function askForKey(then) {
+  afterKey = then;
+  $("keyInput").value = "";
+  $("keyDialog").showModal();
+}
+$("keyForm").addEventListener("submit", (e) => {
+  const key = $("keyInput").value.trim();
+  if (e.submitter?.value === "cancel") return;
+  if (!key) return e.preventDefault();
+  setKey(key);
+  call.classList.add("has-key");
+  const next = afterKey;
+  afterKey = null;
+  next?.();
+});
+$("forgetKey").addEventListener("click", () => {
+  clearKey();
+  call.classList.remove("has-key");
+  $("keyDialog").close();
+  capHer.textContent = "Key forgotten. It's no longer stored in this browser.";
+});
+$("keyBtn").addEventListener("click", () => askForKey(null));
+detectMode().then((m) => {
+  call.classList.toggle("byok", m === "browser");
+  call.classList.toggle("has-key", !!getKey());
+});
 
 $("micBtn").addEventListener("click", () => {
   if (!recognition) return openTyping(true);

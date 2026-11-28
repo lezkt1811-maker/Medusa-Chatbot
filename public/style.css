@@ -79,11 +79,23 @@ body {
 .live { width: 9px; height: 9px; border-radius: 50%; background: #6b5a99; }
 .call.in-call .live { background: var(--red); box-shadow: 0 0 10px var(--red); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { opacity: 0.45; } }
+.top-right { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+.key-btn {
+  display: none; border: 0; cursor: pointer; padding: 5px 9px; border-radius: 999px;
+  background: #0009; font-size: 14px;
+}
+.call.byok .key-btn { display: block; }
 .timer {
   padding: 6px 12px; border-radius: 999px; background: #0009;
   font-variant-numeric: tabular-nums; font-size: 14px;
 }
-@media (min-aspect-ratio: 1/1) { .timer { margin-right: calc(clamp(160px, 22vw, 300px) + 16px); } }
+@media (min-aspect-ratio: 1/1) { .top-right { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+.key-btn {
+  display: none; border: 0; cursor: pointer; padding: 5px 9px; border-radius: 999px;
+  background: #0009; font-size: 14px;
+}
+.call.byok .key-btn { display: block; }
+.timer { margin-right: calc(clamp(160px, 22vw, 300px) + 16px); } }
 
 .status {
   position: absolute; left: 50%; top: 58px; transform: translateX(-50%);
@@ -175,3 +187,30 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .live { animation: none; }
 }
+
+/* ---------- API key dialog ---------- */
+.key-dialog {
+  width: min(92vw, 440px); padding: 0; border: 0; border-radius: 18px;
+  background: #140b33; color: var(--text);
+  box-shadow: 0 20px 60px #000c, 0 0 0 1px #ff3d9e55;
+}
+.key-dialog::backdrop { background: #03010cbb; backdrop-filter: blur(4px); }
+.key-dialog form { padding: 22px; }
+.key-dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.key-dialog p { margin: 0 0 14px; line-height: 1.45; color: #e2d8fa; }
+.key-dialog .fine { font-size: 13px; color: var(--muted); }
+.key-dialog a { color: var(--neon-teal); }
+.key-dialog input {
+  width: 100%; padding: 12px 14px; margin-bottom: 12px; border-radius: 10px;
+  border: 1px solid #ffffff2a; background: #0b0720; color: var(--text); font-size: 16px;
+}
+.key-dialog input:focus { outline: 2px solid var(--neon-pink); }
+.key-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.key-actions .spacer { flex: 1; }
+.key-actions button {
+  padding: 10px 16px; border-radius: 999px; border: 0; cursor: pointer;
+  background: #2a2147; color: var(--text); font-size: 14px;
+}
+.key-actions .primary { background: var(--neon-pink); font-weight: 700; }
+.key-actions .link { background: none; padding: 10px 4px; color: var(--muted); text-decoration: underline; }
+.call:not(.has-key) ~ .key-dialog #forgetKey { visibility: hidden; }

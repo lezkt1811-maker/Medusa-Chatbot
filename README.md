@@ -13,7 +13,17 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 Powered by **Claude Opus 5.5** via the Anthropic API.
 
-## Run it
+## Try it on GitHub Pages
+
+**https://lezkt1811-maker.github.io/Medusa-Chatbot/**
+
+GitHub Pages only hosts static files, so there's no server to keep an API key secret. On Pages, Medusa asks each visitor for **their own Anthropic API key** (🔑 button, top right). The key is stored only in that visitor's browser, sent only to `api.anthropic.com`, and calls are billed to their own account. Use "Forget saved key" to remove it.
+
+To publish: in the repo go to **Settings → Pages**, set **Source: Deploy from a branch**, **Branch: `main` / `(root)`**, and save. The root `index.html` forwards visitors to the app in `public/`.
+
+## Run it locally (or on your own server)
+
+When the Node server is running, the page uses it automatically and visitors don't need a key. The key stays on the server.
 
 ```bash
 npm install
@@ -35,17 +45,20 @@ Environment variables:
 ## Project layout
 
 ```
-server.js         Express server; streams Claude's reply over SSE (/api/chat)
-prompt.js         Medusa's persona + the Ophiuchus / 13-sign knowledge base
-public/index.html The video-call screen
-public/style.css  Call layout (phone = stacked tiles, desktop = picture-in-picture)
-public/medusa.js  The animated SVG Medusa (no image files)
-public/app.js     Voice loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
+index.html         Redirects GitHub Pages visitors to public/
+server.js          Express server; streams Claude's reply over SSE (/api/chat)
+public/prompt.js   Medusa's persona + the Ophiuchus / 13-sign knowledge base
+public/request.js  Builds the Claude request (shared by the server and the browser)
+public/claude.js   Uses the server if there is one, otherwise calls Claude from the browser
+public/index.html  The video-call screen
+public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
+public/medusa.js   The animated SVG Medusa (no image files)
+public/app.js      Voice loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```
 
 ## Customise her
 
-- **Personality and knowledge:** edit `prompt.js`.
+- **Personality and knowledge:** edit `public/prompt.js`.
 - **Look:** snake colours are in `PALETTES` and snake placement in `SNAKES`, both at the top of `public/medusa.js`.
 - **Voice:** change the voice preference list, `rate` and `pitch` in `public/app.js`.
 

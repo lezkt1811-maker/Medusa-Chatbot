@@ -29,7 +29,10 @@
           <span class="live"></span>
           Medusa <span class="muted">· Oracle of ⛎ Ophiuchus</span>
         </div>
-        <div class="timer" id="timer">00:00</div>
+        <div class="top-right">
+          <button id="keyBtn" class="key-btn" type="button" title="Your Anthropic API key">🔑</button>
+          <div class="timer" id="timer">00:00</div>
+        </div>
       </header>
 
       <div class="status" id="status" aria-live="polite">Tap “Call Medusa” to begin</div>
@@ -68,6 +71,22 @@
       </button>
     </nav>
   </main>
+
+  <!-- Only used on static hosting (GitHub Pages), where there is no server holding a key -->
+  <dialog id="keyDialog" class="key-dialog">
+    <form id="keyForm" method="dialog">
+      <h2>🐍 Wake Medusa</h2>
+      <p>This page runs entirely in your browser, so Medusa needs your own <strong>Anthropic API key</strong> to speak.</p>
+      <input id="keyInput" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" />
+      <p class="fine">Your key is stored only in this browser and sent only to <code>api.anthropic.com</code>. Calls are billed to your Anthropic account. Get a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
+      <div class="key-actions">
+        <button type="button" id="forgetKey" class="link">Forget saved key</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="ok" class="primary">Save &amp; call</button>
+      </div>
+    </form>
+  </dialog>
 
   <script type="module" src="app.js"></script>
 </body>
