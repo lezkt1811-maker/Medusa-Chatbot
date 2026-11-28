@@ -5,8 +5,10 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
+  if (req.method !== "GET") return; // API calls (POST) go straight to the network
   if (req.cache === "only-if-cached" && req.mode !== "same-origin") return;
-  if (new URL(req.url).origin !== self.location.origin) return; // cross-origin: untouched
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
   e.respondWith(
     fetch(req).then((res) => {
       if (!res || res.status === 0 || res.type === "opaqueredirect") return res;
