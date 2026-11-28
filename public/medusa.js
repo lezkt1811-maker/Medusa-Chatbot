@@ -48,6 +48,9 @@ export class Medusa {
     this.energy = 0;
     this.level = 0;
     this.levelAt = -Infinity; // no live audio yet
+    this.tongueStart = 0;
+    this.tongueExt = 0;
+    this.nextTongue = 0;
     this.t = 0;
     this.last = performance.now();
     this.nextBlink = this.last + 1800;
@@ -231,6 +234,7 @@ export class Medusa {
 
     // 3. lips part when she speaks
     this.drawMouth(ctx, t, dt);
+    this.drawTongue(ctx, t, ts);
 
     // 4. blinking
     this.drawBlink(ctx, ts);
@@ -279,6 +283,7 @@ export class Medusa {
       const wobble = 0.3 + 0.35 * Math.abs(Math.sin(t * 12.5)) * Math.abs(Math.sin(t * 4.3 + 1));
       target = Math.min(1, wobble * 0.75 + this.energy * 0.55);
     }
+    target = Math.max(target, this.tongueExt * 0.45); // part the lips for the tongue
     this.mouth = lerp(this.mouth, target, Math.min(1, dt * rate));
     if (!Number.isFinite(this.mouth)) this.mouth = 0;
     const m = this.mouth;
@@ -332,6 +337,103 @@ export class Medusa {
       ctx.drawImage(this.img, x, mo.lip, col, this.jawH, x, mo.lip + off, col, this.jawH - off);
       ctx.drawImage(this.img, x, mo.top, col, this.upperH, x, mo.top, col, this.upperH - off * 0.3);
     }
+  }
+
+  /** A forked serpent's tongue that darts out and flicks while she talks. */
+  drawTongue(ctx, t, ts) {
+    const DUR = 700;
+    if (!this.tongueStart && this.state === "speaking" && ts > this.nextTongue) {
+      this.tongueStart = ts;
+      this.nextTongue = ts + 1600 + Math.random() * 2400;
+    }
+    if (!this.tongueStart) return;
+    const p = (ts - this.tongueStart) / DUR;
+    if (p >= 1) {
+      this.tongueStart = 0;
+      this.tongueExt = 0;
+      return;
+    }
+    const ease = (x) => 1 - Math.pow(1 - x, 3);
+    const ext = p < 0.22 ? ease(p / 0.22) : p > 0.78 ? ease((1 - p) / 0.22) : 1;
+    this.tongueExt = ext;
+    if (ext < 0.03) return;
+
+    const mo = F.mouth;
+    const open = this.mouth * 15;
+    const bx = mo.x;
+    const by = mo.lip + open * 0.3;
+    const L = 52 * ext; // length in painting pixels
+    const N = 16;
+
+    // centre line: drops down out of the mouth with a fast serpentine wiggle
+    const pts = [];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      pts.push([bx + Math.sin(t * 36 + u * 5) * u * 4.5 * ext, by + u * L]);
+    }
+    const left = [];
+    const right = [];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const w = 10 * (1 - u * 0.6);
+      const [x0, y0] = pts[Math.max(0, i - 1)];
+      const [x1, y1] = pts[Math.min(N, i + 1)];
+      const a = Math.atan2(y1 - y0, x1 - x0);
+      const nx = -Math.sin(a) * w * 0.5;
+      const ny = Math.cos(a) * w * 0.5;
+      left.push([pts[i][0] + nx, pts[i][1] + ny]);
+      right.push([pts[i][0] - nx, pts[i][1] - ny]);
+    }
+
+    ctx.save();
+    const g = ctx.createLinearGradient(0, by, 0, by + L);
+    g.addColorStop(0, "#5c0622");
+    g.addColorStop(0.4, "#b3173f");
+    g.addColorStop(1, "#e0325e");
+    ctx.fillStyle = g;
+    ctx.strokeStyle = "rgba(35,0,12,0.75)";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    left.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // centre groove + wet highlight
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.strokeStyle = "rgba(60,0,20,0.55)";
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.beginPath();
+    pts.slice(1, N - 3).forEach(([x, y], i) => (i ? ctx.lineTo(x - 2.2, y) : ctx.moveTo(x - 2.2, y)));
+    ctx.strokeStyle = "rgba(255,170,200,0.35)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // the fork: two thin prongs that flick apart
+    const [tx, ty] = pts[N];
+    const [px, py] = pts[N - 1];
+    const dir = Math.atan2(ty - py, tx - px);
+    const spread = 0.42 + Math.sin(t * 48) * 0.18;
+    const prong = 13 * ext;
+    ctx.strokeStyle = "#d42a56";
+    ctx.lineCap = "round";
+    ctx.lineWidth = 3.2;
+    for (const side of [-1, 1]) {
+      const a = dir + side * spread;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.quadraticCurveTo(
+        tx + Math.cos(a) * prong * 0.55,
+        ty + Math.sin(a) * prong * 0.55,
+        tx + Math.cos(a + side * 0.25) * prong,
+        ty + Math.sin(a + side * 0.25) * prong,
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   drawBlink(ctx, ts) {

@@ -48,7 +48,8 @@ export function buildParams(messages, model = DEFAULT_MODEL) {
   return {
     model,
     max_tokens: 2048,
-    // Low effort keeps a voice call snappy: the model can skip thinking on simple turns.
+    // Fastest possible first word on a live call: no thinking step, low effort.
+    thinking: { type: "disabled" },
     output_config: { effort: "low" },
     system: [
       // The big persona + astrology block is stable, so it is cached across turns.

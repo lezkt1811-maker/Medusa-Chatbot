@@ -159,7 +159,7 @@ if (recognition) {
         finalBuffer = "";
         sendUserMessage(heard);
       }
-    }, 750);
+    }, 650);
   };
   recognition.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
@@ -274,7 +274,7 @@ async function sendUserMessage(text) {
     // Speak as soon as possible: the very first chunk can be a short clause
     // (ending in , ; : or a dash) so her voice starts sooner; after that, whole sentences.
     const sentence = /^([\s\S]*?[.!?…]+["”')\]]*)(\s+|$)/;
-    const clause = /^([\s\S]{18,}?[,;:—–])(\s+)/;
+    const clause = /^([\s\S]{12,}?[,;:—–])(\s+)/;
     let m;
     for (;;) {
       m = sentenceBuf.match(sentence);

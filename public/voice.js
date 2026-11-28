@@ -46,7 +46,7 @@ export const KOKORO_VOICES = [
 const KOKORO_VOICE_STORE = "medusa.kokoroVoice";
 export const getKokoroVoice = () => store.get(KOKORO_VOICE_STORE) || "af_bella";
 export const setKokoroVoice = (v) => store.set(KOKORO_VOICE_STORE, v);
-const KOKORO_SPEED = 0.94; // a touch slower = more sultry
+const KOKORO_SPEED = 1.0;
 
 class KokoroClient {
   constructor() {
