@@ -1,0 +1,458 @@
+import { Medusa } from "./medusa.js";
+
+const $ = (id) => document.getElementById(id);
+const call = $("call");
+const statusEl = $("status");
+const capYou = $("capYou");
+const capHer = $("capHer");
+const medusa = new Medusa($("stage"));
+
+const GREETING =
+  "Ahh, a visitor. Relax, mortal, my gaze can't turn you to stone through a screen. " +
+  "I am Medusa, oracle of the thirteenth sign, Ophiuchus. Tell me your birthday, and I'll tell you which constellation the Sun was really in.";
+
+const STATUS_TEXT = {
+  idle: "Mic muted · tap the mic or type",
+  listening: "Listening…",
+  thinking: "Medusa is consulting the stars…",
+  speaking: "Medusa is speaking · tap her to interrupt",
+};
+
+// ---------- state ----------
+let inCall = false;
+let micOn = true;
+let camOn = false;
+let ccOn = true;
+let state = "idle";
+let history = [];
+let timerId = null;
+let callStart = 0;
+
+let abortCtrl = null; // in-flight /api/chat request
+let replyDone = true; // server finished streaming the current reply
+let pendingUtterances = 0;
+const liveUtterances = new Set(); // keep references (Chrome GC drops their events otherwise)
+let spokenSoFar = "";
+let replyText = "";
+
+function setState(s) {
+  state = s;
+  call.dataset.state = s;
+  medusa.setState(s === "idle" ? "idle" : s);
+  statusEl.textContent = STATUS_TEXT[s] || "";
+}
+
+// ---------- speech output (text-to-speech) ----------
+const tts = "speechSynthesis" in window ? window.speechSynthesis : null;
+let voice = null;
+function pickVoice() {
+  if (!tts) return;
+  const voices = tts.getVoices().filter((v) => v.lang?.toLowerCase().startsWith("en"));
+  const prefs = [/google uk english female/i, /aria/i, /jenny/i, /serena/i, /samantha/i, /karen/i, /moira/i, /female/i, /zira/i, /google us english/i];
+  for (const p of prefs) {
+    const v = voices.find((x) => p.test(x.name));
+    if (v) return (voice = v);
+  }
+  voice = voices[0] || null;
+}
+if (tts) {
+  pickVoice();
+  tts.onvoiceschanged = pickVoice;
+}
+
+function speak(sentence) {
+  sentence = sentence.trim();
+  if (!sentence) return;
+  if (!tts) {
+    // no TTS: captions only
+    spokenSoFar += (spokenSoFar ? " " : "") + sentence;
+    showHer(spokenSoFar);
+    return;
+  }
+  const u = new SpeechSynthesisUtterance(sentence);
+  if (voice) u.voice = voice;
+  u.rate = 0.98;
+  u.pitch = 0.82;
+  pendingUtterances++;
+  liveUtterances.add(u);
+  let started = false;
+  u.onstart = () => {
+    started = true;
+    setState("speaking");
+    spokenSoFar += (spokenSoFar ? " " : "") + sentence;
+    showHer(spokenSoFar);
+    medusa.pulseMouth(1);
+  };
+  u.onboundary = (e) => {
+    if (e.name === "word" || e.name === undefined) medusa.pulseMouth(0.8);
+  };
+  const finish = () => {
+    if (!started && liveUtterances.has(u)) {
+      // speech failed (e.g. no voices installed): still show it as a caption
+      spokenSoFar += (spokenSoFar ? " " : "") + sentence;
+      showHer(spokenSoFar);
+    }
+    liveUtterances.delete(u);
+    pendingUtterances = Math.max(0, pendingUtterances - 1);
+    maybeBackToListening();
+  };
+  u.onend = finish;
+  u.onerror = finish;
+  tts.speak(u);
+}
+
+function showHer(text) {
+  // keep captions short: last ~220 characters, cut at a word boundary
+  if (text.length > 220) {
+    const cut = text.slice(-220);
+    text = "…" + cut.slice(cut.indexOf(" ") + 1);
+  }
+  capHer.textContent = text;
+}
+
+function maybeBackToListening() {
+  if (!inCall || !replyDone || pendingUtterances > 0) return;
+  if (state === "speaking" || state === "thinking") {
+    if (micOn && recognition) startListening();
+    else setState("idle");
+  }
+}
+
+// ---------- hissing sound effect (WebAudio, no files) ----------
+let audioCtx = null;
+function hiss(duration = 0.6, volume = 0.05) {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const len = Math.floor(audioCtx.sampleRate * duration);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.value = 4500;
+    const gain = audioCtx.createGain();
+    gain.gain.value = volume;
+    src.connect(filter).connect(gain).connect(audioCtx.destination);
+    src.start();
+  } catch {
+    /* audio not available */
+  }
+}
+
+// ---------- speech input (recognition) ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const recognition = SR ? new SR() : null;
+let finalBuffer = "";
+let silenceTimer = null;
+let recognizing = false;
+
+if (recognition) {
+  recognition.lang = navigator.language || "en-US";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onstart = () => (recognizing = true);
+  recognition.onresult = (e) => {
+    if (state !== "listening") return;
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) finalBuffer += r[0].transcript + " ";
+      else interim += r[0].transcript;
+    }
+    capYou.textContent = (finalBuffer + interim).trim();
+    if (capYou.textContent) capHer.textContent = "";
+    clearTimeout(silenceTimer);
+    // a short pause after you finish speaking = your turn is over
+    silenceTimer = setTimeout(() => {
+      const text = finalBuffer.trim();
+      if (text) {
+        finalBuffer = "";
+        sendUserMessage(text);
+      }
+    }, interim ? 1600 : 900);
+  };
+  recognition.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      micOn = false;
+      $("micBtn").setAttribute("aria-pressed", "false");
+      call.classList.remove("mic-on");
+      openTyping(true);
+      statusEl.textContent = "Microphone blocked · type to Medusa instead";
+    }
+  };
+  recognition.onend = () => {
+    recognizing = false;
+    // Chrome stops after a while of silence: quietly restart if we're still listening
+    if (inCall && micOn && state === "listening") {
+      setTimeout(() => state === "listening" && safeStart(), 150);
+    }
+  };
+}
+
+function safeStart() {
+  if (!recognition || recognizing) return;
+  try {
+    recognition.start();
+  } catch {
+    /* already started */
+  }
+}
+function stopListening() {
+  clearTimeout(silenceTimer);
+  if (recognition && recognizing) {
+    try {
+      recognition.abort();
+    } catch {}
+  }
+}
+function startListening() {
+  finalBuffer = "";
+  setState("listening");
+  safeStart();
+}
+
+// ---------- camera ----------
+let camStream = null;
+async function toggleCamera(force) {
+  const want = force ?? !camOn;
+  if (want) {
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" }, audio: false });
+      $("selfie").srcObject = camStream;
+      camOn = true;
+    } catch {
+      camOn = false;
+      statusEl.textContent = "Camera unavailable";
+    }
+  } else {
+    camStream?.getTracks().forEach((t) => t.stop());
+    camStream = null;
+    $("selfie").srcObject = null;
+    camOn = false;
+  }
+  call.classList.toggle("cam-on", camOn);
+  $("camBtn").setAttribute("aria-pressed", String(camOn));
+  $("camBtn").title = camOn ? "Camera on: Medusa can see you" : "Camera off";
+}
+
+function snapshot() {
+  const video = $("selfie");
+  if (!camOn || !video.videoWidth) return null;
+  const w = 512;
+  const h = Math.round((video.videoHeight / video.videoWidth) * w);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d").drawImage(video, 0, 0, w, h);
+  return canvas.toDataURL("image/jpeg", 0.7);
+}
+
+// ---------- talking to the server ----------
+function interrupt() {
+  abortCtrl?.abort();
+  abortCtrl = null;
+  if (tts) tts.cancel();
+  liveUtterances.clear();
+  pendingUtterances = 0;
+  replyDone = true;
+  // remember what she actually managed to say
+  const said = (spokenSoFar || replyText).trim();
+  if (said && history.at(-1)?.role === "user") history.push({ role: "assistant", content: said + " —" });
+}
+
+async function sendUserMessage(text) {
+  if (!inCall) return;
+  if (state === "speaking" || state === "thinking") interrupt();
+  stopListening();
+
+  history.push({ role: "user", content: text });
+  capYou.textContent = text;
+  capHer.textContent = "";
+  spokenSoFar = "";
+  replyText = "";
+  replyDone = false;
+  pendingUtterances = 0;
+  setState("thinking");
+  hiss();
+
+  const ctrl = new AbortController();
+  abortCtrl = ctrl;
+  let sentenceBuf = "";
+  const flushSentences = (final = false) => {
+    // speak complete sentences as soon as they arrive
+    const re = /^([\s\S]*?[.!?…]+["”')\]]*)(\s+|$)/;
+    let m;
+    while ((m = sentenceBuf.match(re)) && (m[2] || final)) {
+      speak(m[1]);
+      sentenceBuf = sentenceBuf.slice(m[0].length);
+    }
+    if (final && sentenceBuf.trim()) {
+      speak(sentenceBuf);
+      sentenceBuf = "";
+    }
+  };
+
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ history, snapshot: snapshot() }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok || !res.body) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) !== -1) {
+        const raw = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const event = raw.match(/^event: (.*)$/m)?.[1];
+        const dataLine = raw.match(/^data: (.*)$/m)?.[1];
+        if (!event || dataLine === undefined) continue;
+        const data = JSON.parse(dataLine);
+        if (event === "text") {
+          replyText += data;
+          sentenceBuf += data;
+          if (!tts) showHer(replyText);
+          flushSentences();
+        } else if (event === "error") {
+          throw new Error(data.message);
+        }
+      }
+    }
+    flushSentences(true);
+    if (abortCtrl === ctrl) {
+      abortCtrl = null;
+      history.push({ role: "assistant", content: replyText.trim() || "…" });
+      replyDone = true;
+      if (!tts) setState("speaking");
+      maybeBackToListening();
+    }
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    console.error(err);
+    replyDone = true;
+    history.pop(); // drop the unanswered user turn so they can retry
+    capHer.textContent = `⚠ ${err.message}`;
+    if (micOn && recognition) startListening();
+    else setState("idle");
+  }
+}
+
+// ---------- call lifecycle ----------
+function tick() {
+  const s = Math.floor((Date.now() - callStart) / 1000);
+  $("timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+async function startCall() {
+  inCall = true;
+  call.classList.add("in-call");
+  $("callBtn").title = "End call";
+  callStart = Date.now();
+  tick();
+  timerId = setInterval(tick, 1000);
+  history = [
+    { role: "user", content: "(The caller has just joined the video call.)" },
+    { role: "assistant", content: GREETING },
+  ];
+  micOn = !!recognition;
+  call.classList.toggle("mic-on", micOn);
+  $("micBtn").setAttribute("aria-pressed", String(micOn));
+  if (!recognition) {
+    openTyping(true);
+  }
+  hiss(0.9, 0.06);
+
+  // Medusa greets you first
+  replyDone = true;
+  spokenSoFar = "";
+  capYou.textContent = "";
+  setState("speaking");
+  GREETING.match(/[^.!?]+[.!?]+/g).forEach(speak);
+  if (!tts) setTimeout(maybeBackToListening, 1200);
+  if (!recognition) statusEl.textContent = "Voice input isn't supported in this browser · type instead";
+}
+
+function endCall() {
+  interrupt();
+  stopListening();
+  inCall = false;
+  clearInterval(timerId);
+  call.classList.remove("in-call");
+  $("callBtn").title = "Call Medusa";
+  toggleCamera(false);
+  openTyping(false);
+  capYou.textContent = "";
+  capHer.textContent = "Call ended. The serpents are sulking.";
+  setState("idle");
+  statusEl.textContent = "Tap “Call Medusa” to begin";
+}
+
+function openTyping(open) {
+  const form = $("typeForm");
+  form.hidden = !open;
+  $("typeBtn").setAttribute("aria-pressed", String(open));
+  if (open) $("typeInput").focus();
+}
+
+// ---------- controls ----------
+$("callBtn").addEventListener("click", () => (inCall ? endCall() : startCall()));
+
+$("micBtn").addEventListener("click", () => {
+  if (!recognition) return openTyping(true);
+  micOn = !micOn;
+  $("micBtn").setAttribute("aria-pressed", String(micOn));
+  call.classList.toggle("mic-on", micOn);
+  if (!micOn) {
+    stopListening();
+    if (state === "listening") setState("idle");
+  } else if (state === "idle") {
+    startListening();
+  }
+});
+
+$("camBtn").addEventListener("click", () => toggleCamera());
+$("ccBtn").addEventListener("click", () => {
+  ccOn = !ccOn;
+  $("ccBtn").setAttribute("aria-pressed", String(ccOn));
+  call.classList.toggle("cc-off", !ccOn);
+});
+$("typeBtn").addEventListener("click", () => openTyping($("typeForm").hidden));
+
+$("typeForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $("typeInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  sendUserMessage(text);
+});
+
+// Tap Medusa (or press Esc) to interrupt her
+function interruptAndListen() {
+  if (!inCall || (state !== "speaking" && state !== "thinking")) return;
+  interrupt();
+  capHer.textContent = "";
+  if (micOn && recognition) startListening();
+  else setState("idle");
+}
+document.querySelector(".tile.medusa").addEventListener("click", interruptAndListen);
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") interruptAndListen();
+});
+
+setState("idle");
+statusEl.textContent = "Tap “Call Medusa” to begin";

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Medusa · Oracle of Ophiuchus</title>
+  <meta name="description" content="Video-call a live Medusa who knows everything about Ophiuchus and 13-sign astrology." />
+  <meta name="theme-color" content="#07041a" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐍</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="call" class="call" data-state="idle">
+    <!-- Caller's own camera -->
+    <section class="tile you" aria-label="Your camera">
+      <video id="selfie" autoplay playsinline muted></video>
+      <div class="you-off" id="youOff">
+        <span>Camera off</span>
+      </div>
+      <div class="tag"><span class="dot"></span>You</div>
+    </section>
+
+    <!-- Medusa -->
+    <section class="tile medusa" aria-label="Medusa">
+      <div id="stage"></div>
+
+      <header class="topbar">
+        <div class="tag">
+          <span class="live"></span>
+          Medusa <span class="muted">· Oracle of ⛎ Ophiuchus</span>
+        </div>
+        <div class="timer" id="timer">00:00</div>
+      </header>
+
+      <div class="status" id="status" aria-live="polite">Tap “Call Medusa” to begin</div>
+
+      <div class="captions" id="captions" aria-live="polite">
+        <p id="capYou" class="cap-you"></p>
+        <p id="capHer" class="cap-her"></p>
+      </div>
+
+      <div class="disclaimer">You’re talking to an AI. It can make mistakes.</div>
+    </section>
+
+    <!-- Type instead of talking -->
+    <form id="typeForm" class="type-form" hidden>
+      <input id="typeInput" autocomplete="off" placeholder="Type to Medusa… (e.g. “I was born Dec 3rd”)" maxlength="600" />
+      <button type="submit" aria-label="Send">➤</button>
+    </form>
+
+    <!-- Call controls -->
+    <nav class="controls" aria-label="Call controls">
+      <button id="micBtn" class="ctl" aria-pressed="true" title="Mute / unmute microphone">
+        <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1A7 7 0 0 0 19 12h-2Z"/></svg>
+      </button>
+      <button id="camBtn" class="ctl" aria-pressed="false" title="Camera (lets Medusa see you)">
+        <svg viewBox="0 0 24 24"><path d="M15 8v8H5V8h10m1-2H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4V7a1 1 0 0 0-1-1Z"/></svg>
+      </button>
+      <button id="callBtn" class="ctl call-btn" title="Call Medusa">
+        <svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z"/></svg>
+        <span class="call-label">Call Medusa</span>
+      </button>
+      <button id="typeBtn" class="ctl" aria-pressed="false" title="Type a message">
+        <svg viewBox="0 0 24 24"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm-9 3h2v2h-2V8Zm0 3h2v2h-2v-2ZM8 8h2v2H8V8Zm0 3h2v2H8v-2Zm-1 2H5v-2h2v2Zm0-3H5V8h2v2Zm9 7H8v-2h8v2Zm0-4h-2v-2h2v2Zm0-3h-2V8h2v2Zm3 3h-2v-2h2v2Zm0-3h-2V8h2v2Z"/></svg>
+      </button>
+      <button id="ccBtn" class="ctl" aria-pressed="true" title="Captions">
+        <svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1Zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1Z"/></svg>
+      </button>
+    </nav>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

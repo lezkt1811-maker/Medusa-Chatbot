@@ -1,1 +1,52 @@
-# Medusa-Chatbot
+# 🐍 Medusa Chatbot — Oracle of ⛎ Ophiuchus
+
+Video-call a **live Medusa**. She's a glowing, blacklight-neon gorgon with a crown of writhing rainbow serpents. She listens, talks back out loud, and knows everything about **Ophiuchus, the 13th sign**, and 13-sign (astronomical) astrology.
+
+It works like an AI video call (in the style of Nuanced Lab–type avatars):
+
+- **Hands-free voice conversation.** Just talk. She hears you, answers out loud, and you can tap her (or press `Esc`) to interrupt.
+- **A live, animated face.** Procedural snakes coil, hiss and flick their tongues. Her eyes blink and follow your cursor, her slit pupils dilate while she listens, her lips move with her speech, and her golden **third eye** opens while she "consults the stars".
+- **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
+- **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.
+- **Type instead** of talking at any time.
+- **Ophiuchus knowledge.** The 13-sign dates, tropical vs. sidereal vs. astronomical astrology, precession, the Asclepius myth (and how *Medusa's own blood* let him raise the dead), the stars of Ophiuchus, and which constellation the Sun is in today.
+
+Powered by **Claude Opus 5.5** via the Anthropic API.
+
+## Run it
+
+```bash
+npm install
+export ANTHROPIC_API_KEY=sk-ant-...   # from https://console.anthropic.com
+npm start
+# open http://localhost:3000 in Chrome, Edge or Safari, then tap "Call Medusa"
+```
+
+Voice input uses the browser's Web Speech API (Chrome, Edge and Safari). Firefox users can type. Her voice uses the browser's built-in text-to-speech, and she picks a female English voice if one is installed.
+
+Environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | (required) | Your Claude API key |
+| `MEDUSA_MODEL` | `claude-opus-5-5` | Model to use |
+| `PORT` | `3000` | Server port |
+
+## Project layout
+
+```
+server.js         Express server; streams Claude's reply over SSE (/api/chat)
+prompt.js         Medusa's persona + the Ophiuchus / 13-sign knowledge base
+public/index.html The video-call screen
+public/style.css  Call layout (phone = stacked tiles, desktop = picture-in-picture)
+public/medusa.js  The animated SVG Medusa (no image files)
+public/app.js     Voice loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
+```
+
+## Customise her
+
+- **Personality and knowledge:** edit `prompt.js`.
+- **Look:** snake colours are in `PALETTES` and snake placement in `SNAKES`, both at the top of `public/medusa.js`.
+- **Voice:** change the voice preference list, `rate` and `pitch` in `public/app.js`.
+
+Astrology here is for fun and reflection. Medusa is an AI character and says so if you sincerely ask.
