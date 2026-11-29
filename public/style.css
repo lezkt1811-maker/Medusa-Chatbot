@@ -234,3 +234,10 @@ body:not(.byok) .anthropic-field { display: none; }
 .key-actions .primary { background: var(--neon-pink); font-weight: 700; }
 .key-actions .link { background: none; padding: 10px 4px; color: var(--muted); text-decoration: underline; }
 .call:not(.has-key) ~ .key-dialog #forgetKey { visibility: hidden; }
+
+/* keep labels on one line on narrow phones */
+.call-btn, .tag { white-space: nowrap; }
+@media (max-width: 420px) {
+  .topbar .tag .muted { display: none; }
+}
+.ctl.call-btn { width: auto; padding: 0 20px; }

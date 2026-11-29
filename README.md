@@ -5,7 +5,7 @@ Video-call a **live Medusa**. She's a glowing, blacklight-neon gorgon with a cro
 It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 - **Hands-free voice conversation.** Just talk. She hears you, answers out loud, and you can tap her (or press `Esc`) to interrupt.
-- **A living portrait.** Her lips part as she speaks, she blinks, her amber eyes glow, the serpents in her hair ripple, and her golden **third eye** blazes while she "consults the stars".
+- **A living portrait.** Her lips part as she speaks, her split serpent tongue sways and flicks, she blinks, her amber eyes glow, and her **third eye** blazes while she "consults the stars".
 - **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
 - **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.
 - **Type instead** of talking at any time.
@@ -56,7 +56,7 @@ public/request.js  Builds the Claude request (shared by the server and the brows
 public/claude.js   Uses the server if there is one, otherwise calls Claude from the browser
 public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
-public/medusa.js   Brings the portrait to life (lip movement, blinking, glowing eyes, rippling serpents)
+public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, blinking, glowing eyes)
 public/medusa.jpg  Medusa's portrait
 public/voice.js    Her voice: free Kokoro voice, optional ElevenLabs, browser voice as fallback
 public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
@@ -66,7 +66,7 @@ public/app.js      Call loop: listening, streaming, sentence-by-sentence speech,
 ## Customise her
 
 - **Personality and knowledge:** edit `public/prompt.js`.
-- **Look:** replace `public/medusa.jpg` with another portrait, then update the eye, third-eye and mouth positions in `F` at the top of `public/medusa.js`.
+- **Look:** replace `public/medusa.jpg` with another portrait, then update the positions in `F` at the top of `public/medusa.js` (eyes, third eye, mouth, painted tongue).
 - **Voice:** change the free voices in `KOKORO_VOICES` (and the default in `getKokoroVoice`) in `public/voice.js`. For ElevenLabs, set `DEFAULT_VOICE_ID` there (or `ELEVENLABS_VOICE_ID` for the server).
 
 Astrology here is for fun and reflection. Medusa is an AI character and says so if you sincerely ask.
