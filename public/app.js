@@ -1,4 +1,5 @@
 import { Medusa } from "./medusa.js";
+import { CloudEars } from "./ears.js";
 import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, warmup } from "./claude.js";
 import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
@@ -107,7 +108,7 @@ function showHer(text) {
 function maybeBackToListening() {
   if (!inCall || !replyDone || pendingUtterances > 0) return;
   if (state === "speaking" || state === "thinking") {
-    if (micOn && recognition) startListening();
+    if (micOn && canHear()) startListening();
     else setState("idle");
   }
 }
@@ -142,6 +143,35 @@ let finalBuffer = "";
 let silenceTimer = null;
 let recognizing = false;
 
+// Brave includes the speech API but blocks it (it relies on Google's servers), so there we
+// listen with the "cloud ears" instead, using the free Groq key.
+const builtInEars = recognition && !navigator.brave ? recognition : null;
+let builtInBroken = false;
+const useCloudEars = () => (!builtInEars || builtInBroken) && !!getCloudKey();
+const canHear = () => (!!builtInEars && !builtInBroken) || !!getCloudKey();
+const ears = new CloudEars({
+  getKey: getCloudKey,
+  onHearing: () => {
+    if (state !== "listening") return;
+    capYou.textContent = "🎙 …";
+    capHer.textContent = "";
+  },
+  onText: (text) => {
+    if (state === "listening") sendUserMessage(text);
+  },
+  onError: (err) => {
+    note(`⚠ ${err.message}`, 8000, true);
+    if (err.status === 401 || err.status === 0) openTyping(true);
+  },
+});
+function micBlocked() {
+  micOn = false;
+  $("micBtn").setAttribute("aria-pressed", "false");
+  call.classList.remove("mic-on");
+  openTyping(true);
+  note("Microphone blocked · allow it in your browser settings, or type", 8000, true);
+}
+
 if (recognition) {
   recognition.lang = navigator.language || "en-US";
   recognition.continuous = true;
@@ -170,25 +200,29 @@ if (recognition) {
     }, 650);
   };
   recognition.onerror = (e) => {
-    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      micOn = false;
-      $("micBtn").setAttribute("aria-pressed", "false");
-      call.classList.remove("mic-on");
-      openTyping(true);
-      statusEl.textContent = "Microphone blocked · type to Medusa instead";
+    if (e.error === "not-allowed") return micBlocked();
+    if (["network", "service-not-allowed", "language-not-supported"].includes(e.error)) {
+      // the browser's speech service isn't available: switch to the cloud ears if we can
+      builtInBroken = true;
+      if (getCloudKey()) {
+        if (state === "listening") startListening();
+      } else {
+        openTyping(true);
+        note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
+      }
     }
   };
   recognition.onend = () => {
     recognizing = false;
     // Chrome stops after a while of silence: quietly restart if we're still listening
-    if (inCall && micOn && state === "listening") {
+    if (inCall && micOn && state === "listening" && !useCloudEars()) {
       setTimeout(() => state === "listening" && safeStart(), 150);
     }
   };
 }
 
 function safeStart() {
-  if (!recognition || recognizing) return;
+  if (!builtInEars || builtInBroken || recognizing) return;
   try {
     recognition.start();
   } catch {
@@ -197,6 +231,7 @@ function safeStart() {
 }
 function stopListening() {
   clearTimeout(silenceTimer);
+  ears.stop();
   if (recognition && recognizing) {
     try {
       recognition.abort();
@@ -206,7 +241,12 @@ function stopListening() {
 function startListening() {
   finalBuffer = "";
   setState("listening");
-  safeStart();
+  if (!useCloudEars()) return safeStart();
+  if (ears.ready) return ears.start();
+  ears
+    .prepare(voice.ctx)
+    .then(() => state === "listening" && ears.start())
+    .catch(micBlocked);
 }
 
 // ---------- camera ----------
@@ -330,7 +370,7 @@ async function sendUserMessage(text) {
       askForKey(() => startListening());
       return;
     }
-    if (micOn && recognition) startListening();
+    if (micOn && canHear()) startListening();
     else setState("idle");
   }
 }
@@ -355,12 +395,12 @@ async function startCall() {
     { role: "user", content: "(The caller has just joined the video call.)" },
     { role: "assistant", content: GREETING },
   ];
-  micOn = !!recognition;
+  micOn = canHear();
   call.classList.toggle("mic-on", micOn);
   $("micBtn").setAttribute("aria-pressed", String(micOn));
-  if (!recognition) {
-    openTyping(true);
-  }
+  if (!micOn) openTyping(true);
+  // ask for the microphone now, while we're inside the tap
+  if (useCloudEars()) ears.prepare(voice.ctx).catch(micBlocked);
   hiss(0.9, 0.06);
 
   // Medusa greets you first
@@ -369,12 +409,13 @@ async function startCall() {
   capYou.textContent = "";
   setState("speaking");
   GREETING.match(/[^.!?]+[.!?]+/g).forEach(speak);
-  if (!recognition) statusEl.textContent = "Voice input isn't supported in this browser · type instead";
+  if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
 }
 
 function endCall() {
   interrupt();
   stopListening();
+  ears.release();
   inCall = false;
   clearInterval(timerId);
   call.classList.remove("in-call");
@@ -518,7 +559,7 @@ $("previewVoice").addEventListener("click", () => {
 });
 
 $("micBtn").addEventListener("click", () => {
-  if (!recognition) return openTyping(true);
+  if (!canHear()) return openTyping(true);
   micOn = !micOn;
   $("micBtn").setAttribute("aria-pressed", String(micOn));
   call.classList.toggle("mic-on", micOn);
@@ -552,7 +593,7 @@ function interruptAndListen() {
   if (!inCall || (state !== "speaking" && state !== "thinking")) return;
   interrupt();
   capHer.textContent = "";
-  if (micOn && recognition) startListening();
+  if (micOn && canHear()) startListening();
   else setState("idle");
 }
 document.querySelector(".tile.medusa").addEventListener("click", interruptAndListen);

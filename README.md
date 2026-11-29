@@ -34,7 +34,7 @@ npm start
 # open http://localhost:3000 in Chrome, Edge or Safari, then tap "Call Medusa"
 ```
 
-Voice input uses the browser's Web Speech API (Chrome, Edge and Safari). Firefox users can type. Her voice uses the browser's built-in text-to-speech, and she picks a female English voice if one is installed.
+Voice input uses the browser's built-in speech recognition (Chrome, Edge, Safari). In browsers without it, like Brave and Firefox, she listens through Groq's free Whisper speech-to-text using the same free Groq key; without a key you can type. Her voice uses the browser's built-in text-to-speech, and she picks a female English voice if one is installed.
 
 Environment variables:
 
@@ -59,6 +59,7 @@ public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, bl
 public/medusa.jpg  Medusa's portrait
 public/voice.js    Her voice: instant Groq Orpheus voice (free key) or the free Kokoro voice (never robotic)
 public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
+public/ears.js     Listening in Brave/Firefox: detects speech and transcribes it with Groq Whisper
 public/app.js      Call loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```
 
