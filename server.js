@@ -10,43 +10,37 @@ const client = new Anthropic(); // reads ANTHROPIC_API_KEY (or an `ant auth logi
 
 const MODEL = process.env.MEDUSA_MODEL || DEFAULT_MODEL;
 const PORT = Number(process.env.PORT) || 3000;
-const ELEVEN_KEY = process.env.ELEVENLABS_API_KEY || "";
-const ELEVEN_VOICE = process.env.ELEVENLABS_VOICE_ID || "XB0fDUnXU5powFXDhCwa"; // "Charlotte"
+const VOICE_KEY = process.env.GROQ_API_KEY || ""; // instant voice (Groq Orpheus, free key)
 
 app.use(express.json({ limit: "8mb" })); // room for one webcam snapshot
 app.use(express.static(path.join(here, "public")));
 
 // The page checks this to know a server (with its own API key) is available.
-app.get("/api/health", (_req, res) => res.json({ ok: true, model: MODEL, tts: !!ELEVEN_KEY }));
+app.get("/api/health", (_req, res) => res.json({ ok: true, model: MODEL, tts: !!VOICE_KEY }));
 
-// Realistic voice: proxies ElevenLabs text-to-speech so the key stays on the server.
+// Instant voice: proxies Groq's Orpheus text-to-speech so the key stays on the server.
+const VOICES = new Set(["hannah", "autumn", "diana"]);
 app.post("/api/tts", async (req, res) => {
-  if (!ELEVEN_KEY) return res.status(501).json({ error: "ELEVENLABS_API_KEY is not set" });
-  const text = typeof req.body?.text === "string" ? req.body.text.trim().slice(0, 1000) : "";
+  if (!VOICE_KEY) return res.status(501).json({ error: "GROQ_API_KEY is not set" });
+  const text = typeof req.body?.text === "string" ? req.body.text.trim().slice(0, 200) : "";
   if (!text) return res.status(400).json({ error: "text is required" });
-  const voiceId = /^[A-Za-z0-9]{10,40}$/.test(req.body?.voiceId || "") ? req.body.voiceId : ELEVEN_VOICE;
+  const voice = VOICES.has(req.body?.voice) ? req.body.voice : "hannah";
   try {
-    const upstream = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "xi-api-key": ELEVEN_KEY, Accept: "audio/mpeg" },
-        body: JSON.stringify({
-          text,
-          model_id: "eleven_flash_v2_5",
-          voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true },
-        }),
-      },
-    );
+    const upstream = await fetch("https://api.groq.com/openai/v1/audio/speech", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${VOICE_KEY}` },
+      body: JSON.stringify({ model: "canopylabs/orpheus-v1-english", voice, input: text, response_format: "wav" }),
+    });
     if (!upstream.ok) {
-      console.error("ElevenLabs error", upstream.status, await upstream.text().catch(() => ""));
-      return res.status(upstream.status).json({ error: `ElevenLabs error ${upstream.status}` });
+      const detail = await upstream.text().catch(() => "");
+      console.error("Groq voice error", upstream.status, detail);
+      return res.status(upstream.status).json({ error: { message: detail.slice(0, 300) } });
     }
-    res.set("Content-Type", "audio/mpeg");
+    res.set("Content-Type", "audio/wav");
     res.send(Buffer.from(await upstream.arrayBuffer()));
   } catch (err) {
     console.error(err);
-    res.status(502).json({ error: "Could not reach ElevenLabs" });
+    res.status(502).json({ error: "Could not reach the voice service" });
   }
 });
 
@@ -99,5 +93,5 @@ app.post("/api/chat", async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`🐍 Medusa is awake at http://localhost:${PORT}  (model: ${MODEL}, voice: ${ELEVEN_KEY ? "ElevenLabs" : "browser"})`);
+  console.log(`🐍 Medusa is awake at http://localhost:${PORT}  (model: ${MODEL}, voice: ${VOICE_KEY ? "Groq instant" : "free in-browser"})`);
 });

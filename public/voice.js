@@ -1,6 +1,7 @@
 // Medusa's voice. Only natural-sounding neural voices; never the browser's robotic voice.
-//  1. ElevenLabs (optional): through the local server (ELEVENLABS_API_KEY) or the visitor's own key.
-//  2. Kokoro (free, no key): an open-source neural voice that runs inside the browser.
+//  1. Instant voice (optional, free key): Groq's Orpheus voices, generated in the cloud in well
+//     under a second. Through the local server (GROQ_API_KEY) or the visitor's own free key.
+//  2. Kokoro (free, no key): an open-source neural voice that runs inside the browser (slower).
 //     Default voice "Heart": smooth and warm.
 // If her voice is still downloading, she waits for it. If it can't load at all, she shows
 // captions instead of speaking.
@@ -8,11 +9,11 @@
 // speak(sentence, { onstart, onend, onlevel }) queues one sentence; sentences play in order.
 // onlevel(0..1) reports loudness about 60×/s so her lips follow the actual sound.
 
-const ELEVEN_KEY_STORE = "medusa.elevenKey";
-const ELEVEN_VOICE_STORE = "medusa.elevenVoice";
-export const DEFAULT_VOICE_ID = "XB0fDUnXU5powFXDhCwa"; // "Charlotte": sultry, mysterious
-const ELEVEN_MODEL = "eleven_flash_v2_5"; // fast enough for a live call
-const VOICE_SETTINGS = { stability: 0.5, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true };
+const CLOUD_KEY_STORE = "medusa.groqKey";
+const CLOUD_VOICE_STORE = "medusa.groqVoice";
+const CLOUD_MODEL = "canopylabs/orpheus-v1-english";
+const CLOUD_MAX_CHARS = 195; // Groq accepts up to 200 characters per request
+export const DEFAULT_VOICE_ID = "hannah";
 
 let memory = {};
 const store = {
@@ -30,17 +31,16 @@ const store = {
     } catch {}
   },
 };
-export const getElevenKey = () => store.get(ELEVEN_KEY_STORE);
-export const setElevenKey = (v) => store.set(ELEVEN_KEY_STORE, (v || "").trim());
-export const getVoiceId = () => store.get(ELEVEN_VOICE_STORE) || DEFAULT_VOICE_ID;
-// Instant (ElevenLabs) voices: smooth, feminine picks from the default voice library.
-export const ELEVEN_VOICES = [
-  { id: "XB0fDUnXU5powFXDhCwa", label: "Charlotte (sultry, seductive)" },
-  { id: "EXAVITQu4vr4xnSDxMaL", label: "Sarah (soft, smooth)" },
-  { id: "pFZP5JQG7iQjIQuC4Bku", label: "Lily (velvety, British)" },
-  { id: "cgSgspJ2msm6clMCkdW9", label: "Jessica (playful, sassy)" },
+export const getCloudKey = () => store.get(CLOUD_KEY_STORE);
+export const setCloudKey = (v) => store.set(CLOUD_KEY_STORE, (v || "").trim());
+export const getVoiceId = () => store.get(CLOUD_VOICE_STORE) || DEFAULT_VOICE_ID;
+export const setVoiceId = (v) => store.set(CLOUD_VOICE_STORE, (v || "").trim());
+// Instant voices (Groq Orpheus): the smooth female voices.
+export const CLOUD_VOICES = [
+  { id: "hannah", label: "Hannah (smooth, warm)" },
+  { id: "autumn", label: "Autumn (soft, sultry)" },
+  { id: "diana", label: "Diana (confident, sassy)" },
 ];
-export const setVoiceId = (v) => store.set(ELEVEN_VOICE_STORE, (v || "").trim());
 
 // ---------------- Kokoro (free, in-browser) ----------------
 export const KOKORO_VOICES = [
@@ -126,7 +126,7 @@ export class Voice {
   constructor() {
     this.queue = [];
     this.playing = null;
-    this.mode = "kokoro"; // "eleven-server" | "eleven-direct" | "kokoro"
+    this.mode = "kokoro"; // "cloud-server" | "cloud-direct" | "kokoro"
     this.ctx = null;
     this.analyser = null;
     this.levelBuf = null;
@@ -145,9 +145,9 @@ export class Voice {
     return this.mode !== "kokoro" || this.kokoro.ready;
   }
 
-  /** Decide which engine to use. serverTts: does the local server have an ElevenLabs key? */
+  /** Decide which engine to use. serverTts: does the local server have a voice key? */
   configure({ serverTts = false } = {}) {
-    this.mode = serverTts ? "eleven-server" : getElevenKey() ? "eleven-direct" : "kokoro";
+    this.mode = serverTts ? "cloud-server" : getCloudKey() ? "cloud-direct" : "kokoro";
   }
 
   /** Must be called from a click/tap so audio is allowed to play. */
@@ -171,9 +171,10 @@ export class Voice {
     text = text.trim();
     if (!text) return;
     if (!this.ctx || (this.mode === "kokoro" && this.kokoro.failed)) return this.showOnly(text, cb);
-    const engine = this.mode === "kokoro" ? "kokoro" : "eleven";
+    const engine = this.mode === "kokoro" ? "kokoro" : "cloud";
+    if (engine === "cloud" && text.length > CLOUD_MAX_CHARS) return this.speakParts(text, cb);
     const ctrl = new AbortController();
-    const audio = engine === "eleven" ? this.fetchEleven(text, ctrl.signal) : this.kokoroAudio(text);
+    const audio = engine === "cloud" ? this.fetchCloud(text, ctrl.signal) : this.kokoroAudio(text);
     const item = { text, cb, ctrl, engine, audio };
     item.audio.catch(() => {}); // handled when it's this item's turn
     this.queue.push(item);
@@ -196,6 +197,27 @@ export class Voice {
     this.timers.clear();
   }
 
+  /** Split long text into pieces the cloud voice accepts, at natural breaks. */
+  speakParts(text, cb) {
+    const parts = [];
+    let rest = text;
+    while (rest.length > CLOUD_MAX_CHARS) {
+      const window = rest.slice(0, CLOUD_MAX_CHARS);
+      const cut = Math.max(window.lastIndexOf(", "), window.lastIndexOf("; "), window.lastIndexOf(" — "));
+      const at = cut > 60 ? cut + 1 : window.lastIndexOf(" ");
+      parts.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) parts.push(rest);
+    parts.forEach((part, i) =>
+      this.speak(part, {
+        onstart: i === 0 ? cb.onstart : undefined,
+        onend: i === parts.length - 1 ? cb.onend : undefined,
+        onlevel: cb.onlevel,
+      }),
+    );
+  }
+
   /** No voice available: show the words as a caption for about as long as speaking would take. */
   showOnly(text, cb) {
     cb.onstart?.();
@@ -215,37 +237,45 @@ export class Voice {
     return buffer;
   }
 
-  // ---------------- ElevenLabs ----------------
-  async fetchEleven(text, signal) {
-    const voiceId = getVoiceId();
+  // ---------------- Instant cloud voice (Groq Orpheus) ----------------
+  async fetchCloud(text, signal) {
+    const voice = getVoiceId();
     let res;
-    if (this.mode === "eleven-server") {
-      res = await fetch("api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, voiceId }),
-        signal,
-      });
-    } else {
-      res = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "xi-api-key": getElevenKey(), Accept: "audio/mpeg" },
-          body: JSON.stringify({ text, model_id: ELEVEN_MODEL, voice_settings: VOICE_SETTINGS }),
-          signal,
-        },
-      );
+    try {
+      res =
+        this.mode === "cloud-server"
+          ? await fetch("api/tts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text, voice }),
+              signal,
+            })
+          : await fetch("https://api.groq.com/openai/v1/audio/speech", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${getCloudKey()}` },
+              body: JSON.stringify({ model: CLOUD_MODEL, voice, input: text, response_format: "wav" }),
+              signal,
+            });
+    } catch (err) {
+      if (signal.aborted) throw err;
+      const e = new Error("Couldn't reach the instant voice from this page");
+      e.status = 0;
+      throw e;
     }
     if (!res.ok) {
-      const err = new Error(
-        res.status === 401 ? "ElevenLabs rejected the key" : res.status === 404 ? "ElevenLabs voice not found" : `ElevenLabs error ${res.status}`,
-      );
-      err.status = res.status;
-      throw err;
+      let detail = "";
+      try {
+        detail = (await res.json())?.error?.message || "";
+      } catch {}
+      let message = `Instant voice error ${res.status}`;
+      if (res.status === 401) message = "The Groq key was rejected";
+      else if (res.status === 429) message = "Instant voice hit its free limit for now";
+      else if (/terms/i.test(detail)) message = "Accept the Orpheus voice terms in your Groq console first";
+      const e = new Error(message);
+      e.status = res.status;
+      throw e;
     }
-    const bytes = await res.arrayBuffer();
-    return await this.ctx.decodeAudioData(bytes);
+    return await this.ctx.decodeAudioData(await res.arrayBuffer());
   }
 
   async playNext() {
@@ -264,8 +294,8 @@ export class Voice {
       this.playing = null;
       const rest = [item, ...this.queue.splice(0)];
       for (const r of rest) r.ctrl.abort();
-      if (item.engine === "eleven") {
-        // ElevenLabs failed: switch to the free Kokoro voice for the rest of the call
+      if (item.engine === "cloud") {
+        // the instant voice failed: switch to the free Kokoro voice for the rest of the call
         this.mode = "kokoro";
         for (const r of rest) this.speak(r.text, r.cb);
       } else {

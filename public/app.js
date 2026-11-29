@@ -1,6 +1,6 @@
 import { Medusa } from "./medusa.js";
 import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, warmup } from "./claude.js";
-import { Voice, getElevenKey, setElevenKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, ELEVEN_VOICES, getVoiceId, setVoiceId } from "./voice.js";
+import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -41,8 +41,11 @@ function setState(s) {
   medusa.setState(s === "idle" ? "idle" : s);
   if (Date.now() > noteUntil) statusEl.textContent = STATUS_TEXT[s] || "";
 }
-/** Show a notice in the status pill for a few seconds. */
-function note(text, ms = 5000) {
+let importantUntil = 0;
+/** Show a notice in the status pill for a few seconds. Important notices aren't overwritten by routine ones. */
+function note(text, ms = 5000, important = false) {
+  if (!important && Date.now() < importantUntil) return;
+  if (important) importantUntil = Date.now() + ms;
   statusEl.textContent = text;
   noteUntil = Date.now() + ms;
   setTimeout(() => {
@@ -54,7 +57,7 @@ function note(text, ms = 5000) {
 const voice = new Voice();
 voice.onError = (err) => {
   console.warn(err);
-  note(`${err.message} · switching to the free voice`);
+  note(`⚠ ${err.message} · using the free voice for now`, 10000, true);
 };
 function speak(sentence) {
   sentence = sentence.trim();
@@ -76,7 +79,7 @@ function speak(sentence) {
         note(`⚡ replied in ${textSecs}s · voice ${secs}s`, 3000);
         if (voice.mode === "kokoro" && secs > 3 && !slowHintShown) {
           slowHintShown = true;
-          setTimeout(() => note("Too slow? Add a free ElevenLabs key in ⚙️ for an instant voice", 8000), 3200);
+          setTimeout(() => note("Too slow? Add a free Groq key in ⚙️ for an instant voice", 8000), 3200);
         }
       }
       setState("speaking");
@@ -404,8 +407,8 @@ function askForKey(then) {
   afterKey = then;
   $("keyInput").value = "";
   $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-...";
-  $("elevenInput").value = "";
-  $("elevenInput").placeholder = getElevenKey() ? "Saved ✓ (leave blank to keep)" : "Paste ElevenLabs key for instant replies";
+  $("cloudInput").value = "";
+  $("cloudInput").placeholder = getCloudKey() ? "Saved ✓ (leave blank to keep)" : "Paste your free Groq key (gsk_…)";
   fillVoices();
   $("keyDialog").showModal();
 }
@@ -418,8 +421,8 @@ $("keyForm").addEventListener("submit", (e) => {
     return;
   }
   if (key) setKey(key);
-  const eleven = $("elevenInput").value.trim();
-  if (eleven) setElevenKey(eleven);
+  const cloudKey = $("cloudInput").value.trim();
+  if (cloudKey) setCloudKey(cloudKey);
   if (inCall) voice.configure({ serverTts: serverInfo().tts });
   if (usesFreeVoice()) preloadVoice();
   call.classList.add("has-key");
@@ -429,7 +432,7 @@ $("keyForm").addEventListener("submit", (e) => {
 });
 $("forgetKey").addEventListener("click", () => {
   clearKey();
-  setElevenKey("");
+  setCloudKey("");
   if (inCall) voice.configure({ serverTts: serverInfo().tts });
   call.classList.remove("has-key");
   $("keyDialog").close();
@@ -447,16 +450,16 @@ detectMode().then((m) => {
 });
 
 // ---------- her voice ----------
-/** True when she'll use the free on-device voice (no ElevenLabs key here or on the server). */
-const usesFreeVoice = () => !getElevenKey() && !serverInfo().tts;
-const instantVoice = () => !!($("elevenInput").value.trim() || getElevenKey() || serverInfo().tts);
+/** True when she'll use the free on-device voice (no instant-voice key here or on the server). */
+const usesFreeVoice = () => !getCloudKey() && !serverInfo().tts;
+const instantVoice = () => !!($("cloudInput").value.trim() || getCloudKey() || serverInfo().tts);
 
-// The voice list shows instant voices when an ElevenLabs key is present, free ones otherwise.
+// The voice list shows instant voices when an instant-voice key is present, free ones otherwise.
 function fillVoices() {
   const select = $("voiceSelect");
   select.innerHTML = "";
   const instant = instantVoice();
-  for (const v of instant ? ELEVEN_VOICES : KOKORO_VOICES) select.add(new Option(instant ? v.label : `${v.label} · free, slower`, v.id));
+  for (const v of instant ? CLOUD_VOICES : KOKORO_VOICES) select.add(new Option(instant ? v.label : `${v.label} · free, slower`, v.id));
   select.value = instant ? getVoiceId() : getKokoroVoice();
   if (select.selectedIndex < 0) select.selectedIndex = 0;
 }
@@ -464,7 +467,7 @@ $("voiceSelect").addEventListener("change", () => {
   const id = $("voiceSelect").value;
   instantVoice() ? setVoiceId(id) : setKokoroVoice(id);
 });
-$("elevenInput").addEventListener("input", fillVoices);
+$("cloudInput").addEventListener("input", fillVoices);
 fillVoices();
 
 let voiceReady = false;
@@ -499,8 +502,8 @@ function preloadVoice() {
 }
 $("previewVoice").addEventListener("click", () => {
   voice.unlock();
-  const typed = $("elevenInput").value.trim();
-  if (typed) setElevenKey(typed); // let them hear the instant voice before saving
+  const typed = $("cloudInput").value.trim();
+  if (typed) setCloudKey(typed); // let them hear the instant voice before saving
   voice.configure({ serverTts: serverInfo().tts });
   if (voice.mode === "kokoro" && !voiceReady) {
     preloadVoice();
