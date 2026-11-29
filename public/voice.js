@@ -75,7 +75,7 @@ class KokoroClient {
         this.ready = true;
         this.resolveReady();
         this.onstatus?.(m);
-      } else if (m.type === "progress") {
+      } else if (m.type === "progress" || m.type === "upgraded" || m.type === "upgrade-skipped") {
         this.onstatus?.(m);
       } else if (m.type === "error") {
         this.fail(m.message, m);
@@ -87,7 +87,8 @@ class KokoroClient {
       }
     };
     this.worker.onerror = (e) => this.fail(e.message || "voice worker failed");
-    this.worker.postMessage({ type: "load" });
+    // The big GPU model downloads in the background unless the visitor asked to save data.
+    this.worker.postMessage({ type: "load", allowGpu: !navigator.connection?.saveData });
   }
   fail(message, extra = {}) {
     this.failed = true;

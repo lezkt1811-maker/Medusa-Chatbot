@@ -61,17 +61,21 @@ function speak(sentence) {
   if (!sentence) return;
   pendingUtterances++;
   let done = false;
+  // Show her words right away; her voice follows as soon as it's generated.
+  spokenSoFar += (spokenSoFar ? " " : "") + sentence;
+  showHer(spokenSoFar);
+  if (turnStart && !textShownAt) textShownAt = performance.now();
   voice.speak(sentence, {
     onstart: () => {
       if (turnStart) {
         const secs = ((performance.now() - turnStart) / 1000).toFixed(1);
-        console.info(`Medusa started speaking ${secs}s after you finished`);
+        const textSecs = (((textShownAt || performance.now()) - turnStart) / 1000).toFixed(1);
+        console.info(`Medusa: words after ${textSecs}s, voice after ${secs}s`);
         turnStart = 0;
-        note(`⚡ answered in ${secs}s`, 2500);
+        textShownAt = 0;
+        note(`⚡ replied in ${textSecs}s · voice ${secs}s`, 3000);
       }
       setState("speaking");
-      spokenSoFar += (spokenSoFar ? " " : "") + sentence;
-      showHer(spokenSoFar);
       medusa.pulseMouth(1);
     },
     onlevel: (level) => medusa.setLevel(level),
@@ -247,6 +251,7 @@ function interrupt() {
 }
 
 let turnStart = 0; // when you finished talking, to measure how fast she answers
+let textShownAt = 0;
 async function sendUserMessage(text) {
   turnStart = performance.now();
   if (!inCall) return;
@@ -439,7 +444,13 @@ $("voiceSelect").addEventListener("change", () => setKokoroVoice($("voiceSelect"
 let voiceReady = false;
 function preloadVoice() {
   voice.preload((s) => {
-    if (s.type === "progress" && !voiceReady) note(`Loading Medusa's voice… ${s.progress}% (one time only)`, 4000);
+    if (s.type === "progress" && s.phase !== "gpu" && !voiceReady) note(`Loading Medusa's voice… ${s.progress}% (one time only)`, 4000);
+    else if (s.type === "progress" && s.phase === "gpu" && state !== "speaking" && s.progress % 10 === 0)
+      note(`⚡ Speeding up her voice in the background… ${s.progress}%`, 2500);
+    else if (s.type === "upgraded") {
+      console.info(`Voice moved to the GPU: ${s.warmupMs}ms vs ${s.cpuMs}ms on the CPU`);
+      note("⚡ Her voice is now running on your GPU (much faster)", 4000);
+    } else if (s.type === "upgrade-skipped") console.info("GPU voice not used:", s);
     else if (s.type === "ready") {
       voiceReady = true;
       console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
