@@ -143,11 +143,12 @@ let finalBuffer = "";
 let silenceTimer = null;
 let recognizing = false;
 
-// Brave includes the speech API but blocks it (it relies on Google's servers), so there we
-// listen with the "cloud ears" instead, using the free Groq key.
+// Several browsers (Brave, Samsung Internet, Firefox) include the speech API but can't actually
+// use it. With a free Groq key she always listens through the "cloud ears" instead, which work
+// the same in every browser; without one she tries the browser's built-in recognition.
 const builtInEars = recognition && !navigator.brave ? recognition : null;
 let builtInBroken = false;
-const useCloudEars = () => (!builtInEars || builtInBroken) && !!getCloudKey();
+const useCloudEars = () => !!getCloudKey();
 const canHear = () => (!!builtInEars && !builtInBroken) || !!getCloudKey();
 const ears = new CloudEars({
   getKey: getCloudKey,
@@ -199,9 +200,18 @@ if (recognition) {
       }
     }, 650);
   };
-  recognition.onerror = (e) => {
-    if (e.error === "not-allowed") return micBlocked();
-    if (["network", "service-not-allowed", "language-not-supported"].includes(e.error)) {
+  recognition.onerror = async (e) => {
+    if (e.error === "not-allowed") {
+      // Some browsers say "not-allowed" when it's really their speech service that's missing.
+      // Check the microphone itself before telling the caller it's blocked.
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+      } catch {
+        return micBlocked();
+      }
+    }
+    if (["not-allowed", "network", "service-not-allowed", "language-not-supported"].includes(e.error)) {
       // the browser's speech service isn't available: switch to the cloud ears if we can
       builtInBroken = true;
       if (getCloudKey()) {
