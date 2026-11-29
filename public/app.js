@@ -1,6 +1,6 @@
 import { Medusa } from "./medusa.js";
 import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, warmup } from "./claude.js";
-import { Voice, getElevenKey, setElevenKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice } from "./voice.js";
+import { Voice, getElevenKey, setElevenKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, ELEVEN_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -9,7 +9,7 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
-const GREETING = "Ahh, a visitor, tell me your birthday, mortal, and I'll reveal your true sign.";
+const GREETING = "Ugh, another mortal who thinks they know their sign; go on, tell me your birthday.";
 
 const STATUS_TEXT = {
   idle: "Mic muted · tap the mic or type",
@@ -74,6 +74,10 @@ function speak(sentence) {
         turnStart = 0;
         textShownAt = 0;
         note(`⚡ replied in ${textSecs}s · voice ${secs}s`, 3000);
+        if (voice.mode === "kokoro" && secs > 3 && !slowHintShown) {
+          slowHintShown = true;
+          setTimeout(() => note("Too slow? Add a free ElevenLabs key in ⚙️ for an instant voice", 8000), 3200);
+        }
       }
       setState("speaking");
       medusa.pulseMouth(1);
@@ -252,6 +256,7 @@ function interrupt() {
 
 let turnStart = 0; // when you finished talking, to measure how fast she answers
 let textShownAt = 0;
+let slowHintShown = false;
 async function sendUserMessage(text) {
   turnStart = performance.now();
   if (!inCall) return;
@@ -336,7 +341,7 @@ function tick() {
 async function startCall() {
   inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
-  preloadVoice();
+  if (usesFreeVoice()) preloadVoice();
   voice.configure({ serverTts: serverInfo().tts });
   call.classList.add("in-call");
   $("callBtn").title = "End call";
@@ -400,7 +405,8 @@ function askForKey(then) {
   $("keyInput").value = "";
   $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-...";
   $("elevenInput").value = "";
-  $("elevenInput").placeholder = getElevenKey() ? "Saved ✓ (leave blank to keep)" : "Optional: ElevenLabs API key";
+  $("elevenInput").placeholder = getElevenKey() ? "Saved ✓ (leave blank to keep)" : "Paste ElevenLabs key for instant replies";
+  fillVoices();
   $("keyDialog").showModal();
 }
 $("keyForm").addEventListener("submit", (e) => {
@@ -415,6 +421,7 @@ $("keyForm").addEventListener("submit", (e) => {
   const eleven = $("elevenInput").value.trim();
   if (eleven) setElevenKey(eleven);
   if (inCall) voice.configure({ serverTts: serverInfo().tts });
+  if (usesFreeVoice()) preloadVoice();
   call.classList.add("has-key");
   const next = afterKey;
   afterKey = null;
@@ -434,12 +441,31 @@ detectMode().then((m) => {
   document.body.classList.toggle("byok", m === "browser");
   call.classList.toggle("has-key", !!getKey());
   warmup();
+  // Start the free voice's one-time download right away, unless she'll use the instant
+  // voice or the visitor asked to save data.
+  if (usesFreeVoice() && !navigator.connection?.saveData) preloadVoice();
 });
 
-// ---------- free in-browser voice ----------
-for (const v of KOKORO_VOICES) $("voiceSelect").add(new Option(v.label, v.id));
-$("voiceSelect").value = getKokoroVoice();
-$("voiceSelect").addEventListener("change", () => setKokoroVoice($("voiceSelect").value));
+// ---------- her voice ----------
+/** True when she'll use the free on-device voice (no ElevenLabs key here or on the server). */
+const usesFreeVoice = () => !getElevenKey() && !serverInfo().tts;
+const instantVoice = () => !!($("elevenInput").value.trim() || getElevenKey() || serverInfo().tts);
+
+// The voice list shows instant voices when an ElevenLabs key is present, free ones otherwise.
+function fillVoices() {
+  const select = $("voiceSelect");
+  select.innerHTML = "";
+  const instant = instantVoice();
+  for (const v of instant ? ELEVEN_VOICES : KOKORO_VOICES) select.add(new Option(instant ? v.label : `${v.label} · free, slower`, v.id));
+  select.value = instant ? getVoiceId() : getKokoroVoice();
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+}
+$("voiceSelect").addEventListener("change", () => {
+  const id = $("voiceSelect").value;
+  instantVoice() ? setVoiceId(id) : setKokoroVoice(id);
+});
+$("elevenInput").addEventListener("input", fillVoices);
+fillVoices();
 
 let voiceReady = false;
 function preloadVoice() {
@@ -471,19 +497,19 @@ function preloadVoice() {
     }
   });
 }
-// Start the one-time download right away unless the visitor asked to save data.
-if (!navigator.connection?.saveData) preloadVoice();
-
 $("previewVoice").addEventListener("click", () => {
   voice.unlock();
-  if (!voiceReady) {
+  const typed = $("elevenInput").value.trim();
+  if (typed) setElevenKey(typed); // let them hear the instant voice before saving
+  voice.configure({ serverTts: serverInfo().tts });
+  if (voice.mode === "kokoro" && !voiceReady) {
     preloadVoice();
     $("previewVoice").textContent = "Loading…";
     setTimeout(() => ($("previewVoice").textContent = "▶ Hear"), 2500);
     return;
   }
   voice.cancel();
-  voice.speak("Mmm. Come closer, mortal. The stars have been whispering about you.", {
+  voice.speak("Oh, you again? Fine, ask me something worth my time, darling.", {
     onlevel: (l) => medusa.setLevel(l),
   });
 });

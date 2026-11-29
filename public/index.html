@@ -106,14 +106,15 @@
         <label class="field-label" for="keyInput">Anthropic API key <span class="req">required</span></label>
         <input id="keyInput" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" />
       </div>
-      <label class="field-label" for="voiceSelect">Her voice <span class="opt">free · runs in your browser</span></label>
+      <label class="field-label" for="elevenInput">⚡ Instant voice: ElevenLabs API key <span class="opt">recommended · free plan</span></label>
+      <input id="elevenInput" type="password" placeholder="Paste ElevenLabs key for instant replies" autocomplete="off" spellcheck="false" />
+      <p class="fine">Makes her answer instantly in a real-sounding voice, like a live call. Free plan at <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io</a> → profile → API Keys. Without it she uses a free voice made on your phone, which is much slower.</p>
+      <label class="field-label" for="voiceSelect">Her voice</label>
       <div class="voice-row">
         <select id="voiceSelect"></select>
         <button type="button" id="previewVoice">▶ Hear</button>
       </div>
-      <label class="field-label" for="elevenInput">ElevenLabs API key <span class="opt">optional · premium voices instead</span></label>
-      <input id="elevenInput" type="password" placeholder="Optional: ElevenLabs API key" autocomplete="off" spellcheck="false" />
-      <p class="fine">Keys are stored only in this browser and sent only to <code>api.anthropic.com</code> and <code>api.elevenlabs.io</code>, billed to your own accounts. Get keys at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> and <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io</a> (free tier available). Without one she uses the free voice above (about 90&nbsp;MB, downloaded once).</p>
+      <p class="fine">Keys are stored only in this browser and sent only to <code>api.anthropic.com</code> and <code>api.elevenlabs.io</code>, billed to your own accounts. Anthropic keys: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
       <div class="key-actions">
         <button type="button" id="forgetKey" class="link">Forget saved keys</button>
         <span class="spacer"></span>

@@ -33,6 +33,13 @@ const store = {
 export const getElevenKey = () => store.get(ELEVEN_KEY_STORE);
 export const setElevenKey = (v) => store.set(ELEVEN_KEY_STORE, (v || "").trim());
 export const getVoiceId = () => store.get(ELEVEN_VOICE_STORE) || DEFAULT_VOICE_ID;
+// Instant (ElevenLabs) voices: smooth, feminine picks from the default voice library.
+export const ELEVEN_VOICES = [
+  { id: "XB0fDUnXU5powFXDhCwa", label: "Charlotte (sultry, seductive)" },
+  { id: "EXAVITQu4vr4xnSDxMaL", label: "Sarah (soft, smooth)" },
+  { id: "pFZP5JQG7iQjIQuC4Bku", label: "Lily (velvety, British)" },
+  { id: "cgSgspJ2msm6clMCkdW9", label: "Jessica (playful, sassy)" },
+];
 export const setVoiceId = (v) => store.set(ELEVEN_VOICE_STORE, (v || "").trim());
 
 // ---------------- Kokoro (free, in-browser) ----------------
