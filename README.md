@@ -5,7 +5,7 @@ Video-call a **live Medusa**. She's a glowing, blacklight-neon gorgon with a cro
 It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 - **Hands-free voice conversation.** Just talk. She hears you, answers out loud, and you can tap her (or press `Esc`) to interrupt.
-- **A living portrait.** Her lips part as she speaks, her split serpent tongue sways and flicks, she blinks, her amber eyes glow, and her **third eye** blazes while she "consults the stars".
+- **A living portrait.** Her lips part as she speaks, a split serpent tongue slithers out, she blinks, her amber eyes glow, the serpents in her hair ripple, and her **third eye** blazes while she "consults the stars".
 - **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
 - **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.
 - **Type instead** of talking at any time.
@@ -56,7 +56,7 @@ public/request.js  Builds the Claude request (shared by the server and the brows
 public/claude.js   Uses the server if there is one, otherwise calls Claude from the browser
 public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
-public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, blinking, glowing eyes)
+public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, blinking, glowing eyes, rippling serpents)
 public/medusa.jpg  Medusa's portrait
 public/voice.js    Her voice: free Kokoro neural voice, or optional ElevenLabs (never a robotic voice)
 public/kokoro-worker.js  Runs the Kokoro voice model in a background thread

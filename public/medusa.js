@@ -1,6 +1,6 @@
 // Live portrait: brings a painted Medusa to life on a <canvas>.
-// Her lips part as she speaks, her serpent tongue sways and flicks, she blinks,
-// and her eyes and third eye glow. Same API as before:
+// Her lips part as she speaks, a split serpent tongue slithers out, she blinks,
+// her eyes and third eye glow, and the serpents in her hair ripple. Same API as before:
 //   new Medusa(container) · setState("idle"|"listening"|"thinking"|"speaking") · pulseMouth(strength)
 
 const IMAGE_URL = "medusa.jpg";
@@ -8,24 +8,26 @@ const IMAGE_URL = "medusa.jpg";
 // Everything specific to the portrait lives here. To use another picture, replace medusa.jpg
 // and update these positions (in the image's own pixels).
 const F = {
-  w: 447,
-  h: 447,
-  focus: { x: 224, y: 190 }, // keep this point near the middle of the frame
-  minView: 400, // never crop tighter than this many image pixels of height
-  pivotY: 447, // her head sways around this point (the chest)
-  scale: 0.5, // feature size compared with the original tuning (sizes glows, blinks, etc.)
+  w: 736,
+  h: 1104,
+  focus: { x: 369, y: 400 }, // keep this point near the middle of the frame
+  minView: 700, // never crop tighter than this many image pixels of height
+  pivotY: 900, // her head sways around this point (the chest)
+  scale: 1, // feature size compared with the original tuning (sizes glows, blinks, etc.)
   eyes: [
-    { x: 168, y: 127, w: 30, h: 13 },
-    { x: 275, y: 127, w: 30, h: 13 },
+    { x: 308, y: 341, w: 64, h: 28 },
+    { x: 430, y: 340, w: 64, h: 28 },
   ],
-  thirdEye: { x: 223, y: 65, r: 16 },
+  thirdEye: { x: 369, y: 262, r: 40 },
   // lip: the line between her lips; top/bottom: area the jaw movement stretches;
-  // open: how far the lips part; flat: how much of the mouth opens fully (keeps the tongue straight)
-  mouth: { x: 223, lip: 240, top: 224, bottom: 340, halfW: 34, open: 6.5, flat: 0.3, teeth: false, inner: ["#1a0308", "#7c2638"] },
-  lidTint: "rgba(120,88,52,A)", // warm bronze eyeshadow on the closed lids (A = opacity)
-  hairWave: null, // { face: { x, y, rx, ry } } for portraits with snake hair to ripple
-  // Her painted split tongue: this box sways, flicks and stretches.
-  tongue: { painted: { x0: 193, x1: 255, y0: 247, y1: 334 } },
+  // open: how far the lips part; flat: how much of the mouth opens fully
+  mouth: { x: 369, lip: 476, top: 448, bottom: 560, halfW: 50, open: 15, flat: 0 },
+  lidTint: null, // e.g. "rgba(120,88,52,A)" to tint closed lids (A = opacity)
+  // Ripple the serpents in her hair, keeping this face area perfectly still.
+  hairWave: { face: { x: 374, y: 392, rx: 142, ry: 178 } },
+  // No painted tongue in this portrait: a split serpent tongue is drawn while she talks.
+  // (For a portrait with a painted tongue: tongue: { painted: { x0, x1, y0, y1 } }.)
+  tongue: null,
 };
 
 const MOTION = {
@@ -68,7 +70,7 @@ export class Medusa {
     this.canvas = document.createElement("canvas");
     this.canvas.className = "medusa-canvas";
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", "Medusa: a woman with pale skin and gleaming golden serpent scales, amber eyes, a third eye and a split serpent tongue");
+    this.canvas.setAttribute("aria-label", "Medusa: a beautiful woman with teal skin, glowing amber eyes, a golden third eye and living serpents for hair");
     container.appendChild(this.canvas);
     this.ctx = this.canvas.getContext("2d");
 
