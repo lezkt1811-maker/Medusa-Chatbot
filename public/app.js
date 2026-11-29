@@ -54,7 +54,7 @@ function note(text, ms = 5000) {
 const voice = new Voice();
 voice.onError = (err) => {
   console.warn(err);
-  note(`${err.message} · using the browser voice for now`);
+  note(`${err.message} · switching to the free voice`);
 };
 function speak(sentence) {
   sentence = sentence.trim();
@@ -74,7 +74,6 @@ function speak(sentence) {
       showHer(spokenSoFar);
       medusa.pulseMouth(1);
     },
-    onword: () => medusa.pulseMouth(0.8),
     onlevel: (level) => medusa.setLevel(level),
     onend: () => {
       if (done) return;
@@ -267,19 +266,17 @@ async function sendUserMessage(text) {
   const ctrl = new AbortController();
   abortCtrl = ctrl;
   let sentenceBuf = "";
-  let chunks = 0;
   const flushSentences = (final = false) => {
-    // Speak as soon as possible: the very first chunk can be a short clause
-    // (ending in , ; : or a dash) so her voice starts sooner; after that, whole sentences.
+    // Speak whole sentences so her voice flows smoothly; only a very long sentence is
+    // split, at a comma or similar.
     const sentence = /^([\s\S]*?[.!?…]+["”')\]]*)(\s+|$)/;
-    const clause = /^([\s\S]{12,}?[,;:—–])(\s+)/;
+    const clause = /^([\s\S]{60,}?[,;:—–])(\s+)/;
     let m;
     for (;;) {
       m = sentenceBuf.match(sentence);
-      if (!(m && (m[2] || final))) m = chunks === 0 || sentenceBuf.length > 140 ? sentenceBuf.match(clause) : null;
+      if (!(m && (m[2] || final))) m = sentenceBuf.length > 160 ? sentenceBuf.match(clause) : null;
       if (!m) break;
       speak(m[1]);
-      chunks++;
       sentenceBuf = sentenceBuf.slice(m[0].length);
     }
     if (final && sentenceBuf.trim()) {
@@ -442,7 +439,7 @@ $("voiceSelect").addEventListener("change", () => setKokoroVoice($("voiceSelect"
 let voiceReady = false;
 function preloadVoice() {
   voice.preload((s) => {
-    if (s.type === "progress" && !voiceReady) note(`Downloading Medusa's voice… ${s.progress}% (one time only)`, 2500);
+    if (s.type === "progress" && !voiceReady) note(`Loading Medusa's voice… ${s.progress}% (one time only)`, 4000);
     else if (s.type === "ready") {
       voiceReady = true;
       console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
@@ -458,7 +455,7 @@ function preloadVoice() {
         if (!inCall) return location.reload();
         note("Voice hiccup · it'll be fixed next time you open the page", 6000);
       } else {
-        note("Couldn't load the free voice · using the browser voice", 5000);
+        note("Couldn't load her voice · showing captions instead", 6000);
       }
     }
   });

@@ -11,7 +11,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **Type instead** of talking at any time.
 - **Ophiuchus knowledge.** The 13-sign dates, tropical vs. sidereal vs. astronomical astrology, precession, the Asclepius myth (and how *Medusa's own blood* let him raise the dead), the stars of Ophiuchus, and which constellation the Sun is in today.
 
-- **A free, natural voice.** She speaks with Kokoro, an open-source neural voice that runs right in the browser: no key, no account, no cost. Pick her voice in ⚙️ settings: Bella 🔥 (sultry, the default), Nicole 🎧 (breathy whisper), Heart, Emma or Sky. It runs on your GPU when the browser supports WebGPU (much faster; ~310 MB one-time download) and on the CPU otherwise (~90 MB); her lips follow the actual sound. Optionally, add an ElevenLabs key for premium voices.
+- **A free, natural voice.** She speaks with Kokoro, an open-source neural voice that runs right in the browser: no key, no account, no cost. Pick her voice in ⚙️ settings: Heart ❤️ (smooth, the default), Bella 🔥 (sultry), Nicole 🎧 (soft whisper) or Emma. She never uses the browser's robotic voice: while her voice downloads she waits, and if it can't load she shows captions. The model (~90 MB) downloads once and is cached; her lips follow the actual sound. Optionally, add an ElevenLabs key for premium voices.
 
 Powered by **Claude Haiku 5.5**, the fastest Claude model, via the Anthropic API.
 
@@ -58,7 +58,7 @@ public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
 public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, blinking, glowing eyes)
 public/medusa.jpg  Medusa's portrait
-public/voice.js    Her voice: free Kokoro voice, optional ElevenLabs, browser voice as fallback
+public/voice.js    Her voice: free Kokoro neural voice, or optional ElevenLabs (never a robotic voice)
 public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
 public/app.js      Call loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```

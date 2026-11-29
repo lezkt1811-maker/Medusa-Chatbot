@@ -1,7 +1,6 @@
 // Runs the free Kokoro text-to-speech model off the main thread, so Medusa's
 // face keeps animating smoothly while her voice is being generated.
-// The model downloads once and is then cached by the browser
-// (~310 MB for the fast GPU version, ~90 MB for the CPU version).
+// The model (~90 MB) downloads once and is then cached by the browser.
 
 // Served from this site (not a CDN) so its helper threads are allowed to start.
 const KOKORO_URL = new URL("./vendor/kokoro.web.js", import.meta.url).href;
@@ -23,15 +22,9 @@ self.onmessage = (e) => {
   }
 };
 
-// Prefer the phone's GPU (WebGPU): many times faster than the CPU. Fall back to the CPU
-// (multi-threaded when the page is cross-origin isolated) if the GPU path fails.
+// The 90 MB CPU version: downloads quickly on a phone and runs on every core when the page is
+// cross-origin isolated. (The GPU version needs a ~310 MB download, too slow for a first visit.)
 async function pickDevice() {
-  try {
-    if (self.navigator?.gpu && !self.__noGpu) {
-      const adapter = await navigator.gpu.requestAdapter();
-      if (adapter) return { device: "webgpu", dtype: "fp32" }; // fp32 is the reliable choice on WebGPU
-    }
-  } catch {}
   return { device: "wasm", dtype: "q8" };
 }
 
@@ -52,7 +45,7 @@ async function create(KokoroTTS, { device, dtype }) {
   // Warm-up: the first generation is slow (compiling, allocating), so do it now rather than
   // on her first real sentence. Also checks the output is real audio.
   const t0 = performance.now();
-  const test = await engine.generate("Hello, mortal.", { voice: "af_bella" });
+  const test = await engine.generate("Hello, mortal.", { voice: "af_heart" });
   let peak = 0;
   for (const v of test.audio) peak = Math.max(peak, Math.abs(v));
   if (!Number.isFinite(peak) || peak < 0.01) throw new Error(`${device} produced silent audio`);

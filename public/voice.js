@@ -1,9 +1,9 @@
-// Medusa's voice, best available first:
-//  1. ElevenLabs (optional, paid/free tier): through the local server (ELEVENLABS_API_KEY)
-//     or with the visitor's own ElevenLabs key.
+// Medusa's voice. Only natural-sounding neural voices; never the browser's robotic voice.
+//  1. ElevenLabs (optional): through the local server (ELEVENLABS_API_KEY) or the visitor's own key.
 //  2. Kokoro (free, no key): an open-source neural voice that runs inside the browser.
-//     Default voice "Bella" — warm and sultry.
-//  3. Fallback while Kokoro downloads: the best voice the browser has.
+//     Default voice "Heart": smooth and warm.
+// If her voice is still downloading, she waits for it. If it can't load at all, she shows
+// captions instead of speaking.
 //
 // speak(sentence, { onstart, onend, onlevel }) queues one sentence; sentences play in order.
 // onlevel(0..1) reports loudness about 60×/s so her lips follow the actual sound.
@@ -12,7 +12,7 @@ const ELEVEN_KEY_STORE = "medusa.elevenKey";
 const ELEVEN_VOICE_STORE = "medusa.elevenVoice";
 export const DEFAULT_VOICE_ID = "XB0fDUnXU5powFXDhCwa"; // "Charlotte": sultry, mysterious
 const ELEVEN_MODEL = "eleven_flash_v2_5"; // fast enough for a live call
-const VOICE_SETTINGS = { stability: 0.45, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
+const VOICE_SETTINGS = { stability: 0.5, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true };
 
 let memory = {};
 const store = {
@@ -37,14 +37,13 @@ export const setVoiceId = (v) => store.set(ELEVEN_VOICE_STORE, (v || "").trim())
 
 // ---------------- Kokoro (free, in-browser) ----------------
 export const KOKORO_VOICES = [
-  { id: "af_bella", label: "Bella 🔥 (sultry, warm)" },
-  { id: "af_nicole", label: "Nicole 🎧 (soft, breathy whisper)" },
-  { id: "af_heart", label: "Heart ❤️ (smooth, sweet)" },
+  { id: "af_heart", label: "Heart ❤️ (smooth, warm)" },
+  { id: "af_bella", label: "Bella 🔥 (sultry)" },
+  { id: "af_nicole", label: "Nicole 🎧 (soft whisper)" },
   { id: "bf_emma", label: "Emma (British, elegant)" },
-  { id: "af_sky", label: "Sky (light, airy)" },
 ];
-const KOKORO_VOICE_STORE = "medusa.kokoroVoice";
-export const getKokoroVoice = () => store.get(KOKORO_VOICE_STORE) || "af_bella";
+const KOKORO_VOICE_STORE = "medusa.kokoroVoice2"; // new key so everyone starts on the smooth default
+export const getKokoroVoice = () => store.get(KOKORO_VOICE_STORE) || "af_heart";
 export const setKokoroVoice = (v) => store.set(KOKORO_VOICE_STORE, v);
 const KOKORO_SPEED = 1.0;
 
@@ -56,24 +55,30 @@ class KokoroClient {
     this.pending = new Map();
     this.nextId = 1;
     this.onstatus = null; // ({ type: "progress"|"ready"|"error", progress?, message? })
+    this.readyPromise = new Promise((resolve, reject) => {
+      this.resolveReady = resolve;
+      this.rejectReady = reject;
+    });
+    this.readyPromise.catch(() => {});
   }
   load() {
     if (this.worker || this.failed) return;
     try {
       this.worker = new Worker(new URL("./kokoro-worker.js", import.meta.url), { type: "module" });
     } catch (err) {
-      this.failed = true;
-      this.onstatus?.({ type: "error", message: String(err) });
+      this.fail(String(err));
       return;
     }
     this.worker.onmessage = (e) => {
       const m = e.data;
       if (m.type === "ready") {
         this.ready = true;
+        this.resolveReady();
         this.onstatus?.(m);
-      } else if (m.type === "progress" || m.type === "error") {
-        if (m.type === "error") this.failed = true;
+      } else if (m.type === "progress") {
         this.onstatus?.(m);
+      } else if (m.type === "error") {
+        this.fail(m.message, m);
       } else if (m.type === "audio" || m.type === "audio-error") {
         const p = this.pending.get(m.id);
         if (!p) return; // cancelled
@@ -81,12 +86,19 @@ class KokoroClient {
         m.type === "audio" ? p.resolve(m) : p.reject(new Error(m.message));
       }
     };
-    this.worker.onerror = (e) => {
-      this.failed = true;
-      this.ready = false;
-      this.onstatus?.({ type: "error", message: e.message || "voice worker failed" });
-    };
+    this.worker.onerror = (e) => this.fail(e.message || "voice worker failed");
     this.worker.postMessage({ type: "load" });
+  }
+  fail(message, extra = {}) {
+    this.failed = true;
+    this.ready = false;
+    this.rejectReady(new Error(message));
+    this.onstatus?.({ ...extra, type: "error", message });
+  }
+  /** Resolves when the voice is ready (waits while it downloads). */
+  whenReady() {
+    this.load();
+    return this.readyPromise;
   }
   generate(text) {
     return new Promise((resolve, reject) => {
@@ -102,46 +114,16 @@ class KokoroClient {
   }
 }
 
-// ---------------- browser voice (fallback) ----------------
-const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
-let browserVoice = null;
-function pickBrowserVoice() {
-  if (!synth) return;
-  const voices = synth.getVoices().filter((v) => v.lang?.toLowerCase().startsWith("en"));
-  // Most natural-sounding first. Edge's "Online (Natural)" voices and Apple's
-  // Enhanced/Premium voices sound far more human than the classic ones.
-  const prefs = [
-    /(aria|jenny|sonia|libby|ava|emma).*natural/i,
-    /natural/i,
-    /neural/i,
-    /(ava|zoe|serena|kate|samantha|allison|susan).*(premium|enhanced)/i,
-    /(premium|enhanced)/i,
-    /google uk english female/i,
-    /google us english/i,
-    /samantha/i,
-    /female/i,
-  ];
-  for (const p of prefs) {
-    const v = voices.find((x) => p.test(x.name));
-    if (v) return (browserVoice = v);
-  }
-  browserVoice = voices.find((v) => v.lang.startsWith("en-GB")) || voices[0] || null;
-}
-if (synth) {
-  pickBrowserVoice();
-  synth.onvoiceschanged = pickBrowserVoice;
-}
-
 export class Voice {
   constructor() {
     this.queue = [];
     this.playing = null;
-    this.live = new Set(); // keep utterances referenced (Chrome drops their events otherwise)
-    this.mode = "browser"; // "eleven-server" | "eleven-direct" | "browser"
+    this.mode = "kokoro"; // "eleven-server" | "eleven-direct" | "kokoro"
     this.ctx = null;
     this.analyser = null;
     this.levelBuf = null;
     this.onError = null;
+    this.timers = new Set();
     this.kokoro = new KokoroClient();
   }
 
@@ -151,18 +133,13 @@ export class Voice {
     this.kokoro.load();
   }
 
-  get available() {
-    return this.mode !== "browser" || !!synth;
-  }
-  get label() {
-    if (this.mode !== "browser") return "ElevenLabs";
-    if (this.kokoro.ready) return "Kokoro";
-    return browserVoice ? `browser voice (${browserVoice.name})` : "no voice";
+  get ready() {
+    return this.mode !== "kokoro" || this.kokoro.ready;
   }
 
   /** Decide which engine to use. serverTts: does the local server have an ElevenLabs key? */
   configure({ serverTts = false } = {}) {
-    this.mode = serverTts ? "eleven-server" : getElevenKey() ? "eleven-direct" : "browser";
+    this.mode = serverTts ? "eleven-server" : getElevenKey() ? "eleven-direct" : "kokoro";
   }
 
   /** Must be called from a click/tap so audio is allowed to play. */
@@ -185,11 +162,8 @@ export class Voice {
   speak(text, cb = {}) {
     text = text.trim();
     if (!text) return;
-    let engine = "browser";
-    if (this.ctx && this.mode !== "browser") engine = "eleven";
-    // switch to Kokoro once it's ready, but never mid-reply while the browser voice is talking
-    else if (this.ctx && this.kokoro.ready && this.live.size === 0) engine = "kokoro";
-    if (engine === "browser") return this.speakBrowser(text, cb);
+    if (!this.ctx || (this.mode === "kokoro" && this.kokoro.failed)) return this.showOnly(text, cb);
+    const engine = this.mode === "kokoro" ? "kokoro" : "eleven";
     const ctrl = new AbortController();
     const audio = engine === "eleven" ? this.fetchEleven(text, ctrl.signal) : this.kokoroAudio(text);
     const item = { text, cb, ctrl, engine, audio };
@@ -210,12 +184,23 @@ export class Voice {
     }
     cancelAnimationFrame(this.levelRaf);
     this.kokoro.cancel();
-    if (synth) synth.cancel();
-    this.live.clear();
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  /** No voice available: show the words as a caption for about as long as speaking would take. */
+  showOnly(text, cb) {
+    cb.onstart?.();
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      cb.onend?.();
+    }, Math.min(6000, 600 + text.length * 55));
+    this.timers.add(t);
   }
 
   // ---------------- Kokoro ----------------
   async kokoroAudio(text) {
+    await this.kokoro.whenReady(); // waits while the voice downloads
     const { data, sr } = await this.kokoro.generate(text);
     const buffer = this.ctx.createBuffer(1, data.length, sr);
     buffer.copyToChannel(data, 0);
@@ -267,17 +252,17 @@ export class Voice {
       buffer = await item.audio;
     } catch (err) {
       if (item.ctrl.signal.aborted || err?.name === "AbortError") return;
-      // Fall back for the rest of this call: ElevenLabs -> Kokoro/browser, Kokoro -> browser.
-      if (item.engine === "eleven") this.mode = "browser";
-      else this.kokoro.ready = false;
       this.onError?.(err);
       this.playing = null;
-      this.speakBrowser(item.text, item.cb);
-      // the browser voice queues itself; continue with the rest
-      const rest = this.queue.splice(0);
-      for (const r of rest) {
-        r.ctrl.abort();
-        this.speakBrowser(r.text, r.cb);
+      const rest = [item, ...this.queue.splice(0)];
+      for (const r of rest) r.ctrl.abort();
+      if (item.engine === "eleven") {
+        // ElevenLabs failed: switch to the free Kokoro voice for the rest of the call
+        this.mode = "kokoro";
+        for (const r of rest) this.speak(r.text, r.cb);
+      } else {
+        // the free voice failed to load: captions only (never a robotic voice)
+        for (const r of rest) this.showOnly(r.text, r.cb);
       }
       return;
     }
@@ -313,36 +298,5 @@ export class Voice {
       this.levelRaf = requestAnimationFrame(tick);
     };
     tick();
-  }
-
-  // ---------------- browser speech ----------------
-  speakBrowser(text, cb) {
-    if (!synth) {
-      cb.onstart?.();
-      cb.onend?.();
-      return;
-    }
-    const u = new SpeechSynthesisUtterance(text);
-    if (browserVoice) u.voice = browserVoice;
-    u.rate = 1;
-    u.pitch = 1; // pitch shifting is what made it sound robotic
-    this.live.add(u);
-    let started = false;
-    u.onstart = () => {
-      started = true;
-      cb.onstart?.();
-    };
-    u.onboundary = (e) => {
-      if (e.name === "word" || e.name === undefined) cb.onword?.();
-    };
-    const finish = () => {
-      if (!this.live.has(u)) return; // cancelled
-      this.live.delete(u);
-      if (!started) cb.onstart?.(); // never got to speak: still show the caption
-      cb.onend?.();
-    };
-    u.onend = finish;
-    u.onerror = finish;
-    synth.speak(u);
   }
 }
