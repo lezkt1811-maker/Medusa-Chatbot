@@ -25,12 +25,16 @@ body {
   position: relative;
   height: 100dvh;
   display: grid;
-  grid-template-rows: 30% 1fr;
+  grid-template-rows: 24% 1fr;
   gap: 2px;
   background: #000;
 }
 .tile { position: relative; overflow: hidden; background: var(--panel); }
-.tile.medusa { background: var(--bg); }
+.tile.medusa {
+  background: var(--bg);
+  --controls: 108px; /* space for the call buttons and the AI notice */
+  --band: 124px; /* the strip for status + captions */
+}
 
 /* landscape / desktop: Medusa fills the screen, you are picture-in-picture */
 @media (min-aspect-ratio: 1/1) {
@@ -48,7 +52,7 @@ body {
   }
 }
 
-#stage { position: absolute; inset: 0 0 110px 0; display: grid; place-items: center; }
+#stage { position: absolute; inset: 0 0 calc(var(--controls) + var(--band)) 0; display: grid; place-items: center; }
 .medusa-canvas { width: 100%; height: 100%; display: block; }
 
 #selfie { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
@@ -90,10 +94,16 @@ body {
 }
 @media (min-aspect-ratio: 1/1) { .top-right { margin-right: calc(clamp(160px, 22vw, 300px) + 16px); } }
 
+.band {
+  position: absolute; left: 0; right: 0; bottom: var(--controls); height: var(--band);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px;
+  padding: 6px 14px 0; overflow: hidden; pointer-events: none;
+  background: linear-gradient(to bottom, #07041a00, var(--bg) 14px);
+}
 .status {
-  position: absolute; left: 50%; top: 58px; transform: translateX(-50%);
-  padding: 6px 14px; border-radius: 999px; background: #0008;
-  font-size: 13px; color: var(--muted); white-space: nowrap;
+  flex: none; padding: 3px 12px; border-radius: 999px; background: #ffffff0f;
+  font-size: 12px; color: var(--muted); white-space: nowrap; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis;
   transition: color 0.2s;
 }
 .call[data-state="listening"] .status { color: var(--green); }
@@ -102,19 +112,15 @@ body {
 
 /* ---------- captions ---------- */
 .captions {
-  position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%);
-  width: min(92%, 760px);
-  text-align: center; pointer-events: none;
+  width: min(100%, 760px); text-align: center;
+  display: flex; flex-direction: column; justify-content: flex-start; gap: 2px;
 }
 .captions p {
-  display: table; /* shrink-wrap each speaker's line */
-  margin: 6px auto 0;
-  padding: 6px 14px; line-height: 1.45;
-  background: #000b; border-radius: 10px;
-  font-size: clamp(16px, 2.2vw, 21px);
+  margin: 0; line-height: 1.35;
+  font-size: clamp(15px, 2vw, 19px);
 }
 .captions p:empty { display: none; }
-.cap-you { color: #c9f7d6; font-style: italic; }
+.cap-you { color: #9fe8b6; font-style: italic; font-size: 14px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap-her { color: #fff; }
 .call.cc-off .captions { display: none; }
 
@@ -125,7 +131,6 @@ body {
   text-decoration: none; box-shadow: 0 0 0 1px #ffb00055;
 }
 .chart-link:hover { background: #000c; }
-@media (max-aspect-ratio: 1/1) { .status { top: 96px; } }
 .disclaimer {
   position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%);
   padding: 4px 12px; border-radius: 999px; white-space: nowrap;
@@ -182,16 +187,9 @@ body {
   width: 50px; border-radius: 50%; border: 0; cursor: pointer;
   background: var(--neon-pink); color: #fff; font-size: 18px;
 }
-.call:has(.type-form:not([hidden])) .captions { bottom: 150px; }
-.call:has(.type-form:not([hidden])) .chart-link {
-  position: absolute; left: 12px; top: 56px; z-index: 4;
-  padding: 6px 12px; border-radius: 999px;
-  background: #0009; color: var(--neon-amber); font-size: 13px; font-weight: 600;
-  text-decoration: none; box-shadow: 0 0 0 1px #ffb00055;
-}
-.chart-link:hover { background: #000c; }
-@media (max-aspect-ratio: 1/1) { .status { top: 96px; } }
-.disclaimer { display: none; }
+/* typing open: the strip moves up above the text box, and the AI notice hides */
+.call:has(.type-form:not([hidden])) .tile.medusa { --controls: 148px; }
+.call:has(.type-form:not([hidden])) .disclaimer { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .live { animation: none; }

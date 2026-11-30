@@ -97,9 +97,10 @@ function speak(sentence) {
 }
 
 function showHer(text) {
-  // keep captions short: last ~220 characters, cut at a word boundary
-  if (text.length > 220) {
-    const cut = text.slice(-220);
+  // keep captions to what fits the caption strip (newest words), cut at a word boundary
+  const max = window.innerWidth < 500 ? 115 : 220;
+  if (text.length > max) {
+    const cut = text.slice(-max);
     text = "…" + cut.slice(cut.indexOf(" ") + 1);
   }
   capHer.textContent = text;
