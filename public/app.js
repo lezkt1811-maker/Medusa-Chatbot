@@ -80,7 +80,7 @@ function speak(sentence) {
   voice.speak(sentence, {
     onstart: () => {
       // AI vs AI: free the microphone completely while she talks, so the other AI's app has it
-      if (aiMode && useCloudEars()) ears.release();
+      if (aiMode && useCloudEars() && !holdMic) ears.release();
       if (turnStart) {
         const secs = ((performance.now() - turnStart) / 1000).toFixed(1);
         const textSecs = (((textShownAt || performance.now()) - turnStart) / 1000).toFixed(1);
@@ -276,11 +276,28 @@ function startListening() {
   setState("listening");
   if (!useCloudEars()) return safeStart();
   if (ears.ready) return ears.start();
+  openMic();
+}
+
+// Reopen the microphone for listening. In AI vs AI mode the browser may refuse while the other
+// app's window is the active one in split screen; then she quietly retries instead of switching
+// her mic off, and keeps the mic for the rest of the call so nobody has to tap anything.
+let micRetry = null;
+function openMic(attempt = 0) {
+  clearTimeout(micRetry);
   ears
     .prepare(voice.ctx)
     .then(() => state === "listening" && ears.start())
-    .catch(micBlocked);
+    .catch((err) => {
+      if (!aiMode || err?.name === "NotAllowedError" && attempt === 0 && !ears.everOpened) return micBlocked();
+      holdMic = true;
+      if (state === "listening" && inCall) micRetry = setTimeout(() => openMic(attempt + 1), Math.min(3000, 400 + attempt * 400));
+    });
 }
+let holdMic = false; // set when this phone won't reliably give the mic back
+window.addEventListener("focus", () => {
+  if (inCall && micOn && state === "listening" && useCloudEars() && !ears.ready) openMic();
+});
 
 // ---------- camera ----------
 let camStream = null;
