@@ -21,6 +21,8 @@ export class CloudEars {
     this.onText = onText;
     this.onError = onError;
     this.wanted = false;
+    // AI vs AI mode: hear another AI playing from this same phone (filters off, more patience)
+    this.aiMode = false;
   }
 
   get ready() {
@@ -30,7 +32,11 @@ export class CloudEars {
   async prepare(ctx) {
     if (this.stream) return;
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      // In AI vs AI mode the filters are off: echo cancellation would erase the other AI's voice,
+      // since it plays from this same phone.
+      audio: this.aiMode
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        : { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
     this.ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     const src = this.ctx.createMediaStreamSource(this.stream);
@@ -107,7 +113,7 @@ export class CloudEars {
       this.loud = 0;
     }
 
-    if (this.speaking && now - this.lastVoice > END_SILENCE_MS) this.finish();
+    if (this.speaking && now - this.lastVoice > (this.aiMode ? 1300 : END_SILENCE_MS)) this.finish();
     else if (!this.speaking && now - this.recStart > 15000) this.begin(); // keep clips short
   }
 

@@ -28,6 +28,14 @@ let state = "idle";
 let history = [];
 let timerId = null;
 let callStart = 0;
+// AI vs AI mode: Medusa talks with another AI playing on this same phone
+let aiMode = (() => {
+  try {
+    return localStorage.getItem("medusa.aiMode") === "1";
+  } catch {
+    return false;
+  }
+})();
 
 let abortCtrl = null; // in-flight /api/chat request
 let replyDone = true; // server finished streaming the current reply
@@ -71,6 +79,8 @@ function speak(sentence) {
   if (turnStart && !textShownAt) textShownAt = performance.now();
   voice.speak(sentence, {
     onstart: () => {
+      // AI vs AI: free the microphone completely while she talks, so the other AI's app has it
+      if (aiMode && useCloudEars()) ears.release();
       if (turnStart) {
         const secs = ((performance.now() - turnStart) / 1000).toFixed(1);
         const textSecs = (((textShownAt || performance.now()) - turnStart) / 1000).toFixed(1);
@@ -166,6 +176,18 @@ const ears = new CloudEars({
     if (err.status === 401 || err.status === 0) openTyping(true);
   },
 });
+ears.aiMode = aiMode;
+function setAiMode(on) {
+  if (on === aiMode) return;
+  aiMode = on;
+  try {
+    localStorage.setItem("medusa.aiMode", on ? "1" : "0");
+  } catch {}
+  ears.aiMode = on;
+  ears.release(); // reopen the mic with the new settings next time she listens
+  if (on && !getCloudKey()) note("AI vs AI mode needs a free Groq key in ⚙️", 8000, true);
+  else if (on) note("🤖 AI vs AI mode on", 3000);
+}
 function micBlocked() {
   micOn = false;
   $("micBtn").setAttribute("aria-pressed", "false");
@@ -411,7 +433,8 @@ async function startCall() {
   $("micBtn").setAttribute("aria-pressed", String(micOn));
   if (!micOn) openTyping(true);
   // ask for the microphone now, while we're inside the tap
-  if (useCloudEars()) ears.prepare(voice.ctx).catch(micBlocked);
+  // (in AI vs AI mode the mic stays free until she has finished her greeting)
+  if (useCloudEars() && !aiMode) ears.prepare(voice.ctx).catch(micBlocked);
   hiss(0.9, 0.06);
 
   // Medusa greets you first
@@ -462,6 +485,7 @@ function askForKey(then) {
   $("cloudInput").value = "";
   $("cloudInput").placeholder = getCloudKey() ? "Saved ✓ (leave blank to keep)" : "Paste your free Groq key (gsk_…)";
   fillVoices();
+  $("aiMode").checked = aiMode;
   $("keyDialog").showModal();
 }
 $("keyForm").addEventListener("submit", (e) => {
@@ -475,6 +499,7 @@ $("keyForm").addEventListener("submit", (e) => {
   if (key) setKey(key);
   const cloudKey = $("cloudInput").value.trim();
   if (cloudKey) setCloudKey(cloudKey);
+  setAiMode($("aiMode").checked);
   if (inCall) voice.configure({ serverTts: serverInfo().tts });
   if (usesFreeVoice()) preloadVoice();
   call.classList.add("has-key");
