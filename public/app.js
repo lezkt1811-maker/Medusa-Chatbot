@@ -415,6 +415,7 @@ async function sendUserMessage(text) {
     capHer.textContent = `⚠ ${err.message}`;
     if (err instanceof KeyError) {
       if (err.code === "bad-key") clearKey();
+      if (err.code === "bad-groq-key") setCloudKey("");
       stopListening();
       setState("idle");
       askForKey(() => startListening());
@@ -489,7 +490,7 @@ function openTyping(open) {
 // ---------- controls ----------
 $("callBtn").addEventListener("click", async () => {
   if (inCall) return endCall();
-  if ((await detectMode()) === "browser" && !getKey()) return askForKey(startCall);
+  if ((await detectMode()) === "browser" && !getKey() && !getCloudKey()) return askForKey(startCall);
   startCall();
 });
 
@@ -498,7 +499,7 @@ let afterKey = null;
 function askForKey(then) {
   afterKey = then;
   $("keyInput").value = "";
-  $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-...";
+  $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-... (optional)";
   $("cloudInput").value = "";
   $("cloudInput").placeholder = getCloudKey() ? "Saved ✓ (leave blank to keep)" : "Paste your free Groq key (gsk_…)";
   fillVoices();
@@ -508,9 +509,9 @@ function askForKey(then) {
 $("keyForm").addEventListener("submit", (e) => {
   const key = $("keyInput").value.trim();
   if (e.submitter?.value === "cancel") return;
-  if (document.body.classList.contains("byok") && !key && !getKey()) {
+  if (document.body.classList.contains("byok") && !key && !getKey() && !$("cloudInput").value.trim() && !getCloudKey()) {
     e.preventDefault();
-    $("keyInput").focus();
+    $("cloudInput").focus();
     return;
   }
   if (key) setKey(key);
@@ -536,7 +537,7 @@ $("keyBtn").addEventListener("click", () => askForKey(null));
 detectMode().then((m) => {
   call.classList.toggle("byok", m === "browser");
   document.body.classList.toggle("byok", m === "browser");
-  call.classList.toggle("has-key", !!getKey());
+  call.classList.toggle("has-key", !!(getKey() || getCloudKey()));
   warmup();
   // Start the free voice's one-time download right away, unless she'll use the instant
   // voice or the visitor asked to save data.

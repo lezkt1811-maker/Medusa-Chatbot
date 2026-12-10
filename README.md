@@ -13,13 +13,13 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 - **A smooth, natural voice.** Add a free Groq API key (no credit card) and she answers instantly with Groq's Orpheus voices: Hannah, Autumn or Diana. Without a key she uses Kokoro, a free open-source voice made on your own device (slower; ~90 MB download, once). She never uses the browser's robotic voice, and her lips follow the actual sound.
 
-Powered by **Claude Haiku 5.5**, the fastest Claude model, via the Anthropic API.
+**Free to run:** on GitHub Pages she thinks with Groq's free open models (Llama and others) using the same free Groq key as her voice. No credit card. If one free model hits its daily limit she switches to the next. Add an optional Anthropic API key and she thinks with **Claude Haiku 5.5** instead.
 
 ## Try it on GitHub Pages
 
 **https://lezkt1811-maker.github.io/Medusa-Chatbot/**
 
-GitHub Pages only hosts static files, so there's no server to keep an API key secret. On Pages, Medusa asks each visitor for **their own Anthropic API key** (🔑 button, top right), plus an optional free **Groq API key** for her instant voice (no credit card). The key is stored only in that visitor's browser, sent only to `api.anthropic.com`, and calls are billed to their own account. Use "Forget saved key" to remove it.
+GitHub Pages only hosts static files, so there's no server to keep an API key secret. On Pages, Medusa asks each visitor for **their own free Groq API key** (🔑 button, top right; no credit card), which she uses to think, hear and speak. An Anthropic API key is optional, for Claude instead of the free models. Keys are stored only in that visitor's browser and sent only to `api.groq.com` and `api.anthropic.com`. Use "Forget saved key" to remove it.
 
 To publish: in the repo go to **Settings → Pages**, set **Source: Deploy from a branch**, **Branch: `main` / `(root)`**, and save. The root `index.html` forwards visitors to the app in `public/`.
 

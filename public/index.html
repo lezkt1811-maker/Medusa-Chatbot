@@ -103,14 +103,15 @@
   <dialog id="keyDialog" class="key-dialog">
     <form id="keyForm" method="dialog">
       <h2>🐍 Wake Medusa</h2>
-      <div class="anthropic-field">
-        <p>This page runs entirely in your browser, so Medusa needs your own <strong>Anthropic API key</strong> to think.</p>
-        <label class="field-label" for="keyInput">Anthropic API key <span class="req">required</span></label>
-        <input id="keyInput" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" />
-      </div>
-      <label class="field-label" for="cloudInput">⚡ Instant voice: Groq API key <span class="opt">free · no credit card</span></label>
+      <p class="anthropic-field">This page runs entirely in your browser, so Medusa needs a <strong>free Groq API key</strong> to think and speak. No credit card, no cost.</p>
+      <label class="field-label" for="cloudInput">🐍 Groq API key <span class="req">free · no credit card</span></label>
       <input id="cloudInput" type="password" placeholder="Paste your free Groq key (gsk_…)" autocomplete="off" spellcheck="false" />
-      <p class="fine">Makes her answer instantly in a smooth, natural voice. Free at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (sign in, Create API Key). Then open the <a href="https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english" target="_blank" rel="noopener">Orpheus voice in the playground</a> once and accept its terms. Without a key she uses a free voice made on your phone, which is much slower.</p>
+      <p class="fine">Get one free at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (sign in, Create API Key). Then open the <a href="https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english" target="_blank" rel="noopener">Orpheus voice in the playground</a> once and accept its terms. Free keys have daily limits; if she runs out, try again later.</p>
+      <div class="anthropic-field">
+        <label class="field-label" for="keyInput">Anthropic API key <span class="opt">optional · paid</span></label>
+        <input id="keyInput" type="password" placeholder="sk-ant-... (optional)" autocomplete="off" spellcheck="false" />
+        <p class="fine">Only if you want her to think with Claude instead (billed to your Anthropic account). Leave blank to stay free.</p>
+      </div>
       <label class="field-label" for="voiceSelect">Her voice</label>
       <div class="voice-row">
         <select id="voiceSelect"></select>
@@ -120,7 +121,7 @@
         <input type="checkbox" id="aiMode" />
         <span><strong>🤖 AI vs AI mode</strong> · let Medusa talk with another AI (like Emma) playing on this same phone. She hears through the speaker, waits longer before answering, and lets go of the microphone while she talks. Needs the Groq key.</span>
       </label>
-      <p class="fine">Keys are stored only in this browser and sent only to <code>api.anthropic.com</code> and <code>api.groq.com</code>, billed to your own accounts. Anthropic keys: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
+      <p class="fine">Keys are stored only in this browser and sent only to <code>api.anthropic.com</code> and <code>api.groq.com</code>, on your own accounts. Groq is free. Anthropic keys: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
       <div class="key-actions">
         <button type="button" id="forgetKey" class="link">Forget saved keys</button>
         <span class="spacer"></span>
