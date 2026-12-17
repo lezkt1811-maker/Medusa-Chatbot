@@ -8,7 +8,8 @@
 //   ears.stop()                        // stop listening (e.g. while Medusa talks)
 
 const STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
-const STT_MODEL = "whisper-large-v3-turbo";
+// If Groq retires one Whisper model, she falls back to the next.
+const STT_MODELS = ["whisper-large-v3-turbo", "whisper-large-v3"];
 const END_SILENCE_MS = 700; // this much quiet after speech = your turn is over
 const MIN_SPEECH_MS = 300; // ignore coughs and clicks
 // Whisper sometimes "hears" these in near-silence
@@ -60,10 +61,19 @@ export class CloudEars {
   stop() {
     this.wanted = false;
     clearInterval(this.timer);
-    if (this.rec && this.rec.state !== "inactive") {
-      this.rec.onstop = null;
+    this.discardRecorder();
+  }
+
+  /** Stop the current recorder and ignore anything it still delivers. */
+  discardRecorder() {
+    const rec = this.rec;
+    this.rec = null;
+    if (!rec) return;
+    rec.ondataavailable = null;
+    rec.onstop = null;
+    if (rec.state !== "inactive") {
       try {
-        this.rec.stop();
+        rec.stop();
       } catch {}
     }
   }
@@ -77,11 +87,14 @@ export class CloudEars {
 
   begin() {
     clearInterval(this.timer);
+    // Only one recording at a time: a recorder left running would keep adding its pieces to the
+    // new clip, and Groq rejects the mixed-up file ("Listening error 400").
+    this.discardRecorder();
     if (this.ctx.state === "suspended") this.ctx.resume();
-    this.chunks = [];
-    this.rec = new MediaRecorder(this.stream, this.mime ? { mimeType: this.mime } : undefined);
-    this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
-    this.rec.start(250);
+    const chunks = (this.chunks = []);
+    const rec = (this.rec = new MediaRecorder(this.stream, this.mime ? { mimeType: this.mime } : undefined));
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    rec.start(250);
     this.recStart = performance.now();
     this.speaking = false;
     this.speechMs = 0;
@@ -121,10 +134,14 @@ export class CloudEars {
   finish() {
     clearInterval(this.timer);
     const speechMs = this.speechMs;
-    this.rec.onstop = async () => {
+    const rec = this.rec;
+    const chunks = this.chunks;
+    if (!rec) return;
+    rec.onstop = async () => {
+      if (this.rec === rec) this.rec = null;
       if (!this.wanted) return;
       if (speechMs < MIN_SPEECH_MS) return this.begin();
-      const blob = new Blob(this.chunks, { type: this.rec.mimeType || this.mime || "audio/webm" });
+      const blob = new Blob(chunks, { type: rec.mimeType || this.mime || "audio/webm" });
       try {
         const text = await this.transcribe(blob);
         if (!this.wanted) return;
@@ -135,14 +152,27 @@ export class CloudEars {
         if (this.wanted && err.status !== 401 && err.status !== 0) this.begin();
       }
     };
-    this.rec.stop();
+    rec.stop();
   }
 
   async transcribe(blob) {
+    let lastErr;
+    for (const model of STT_MODELS) {
+      try {
+        return await this.transcribeWith(blob, model);
+      } catch (err) {
+        lastErr = err;
+        if (!err.modelProblem) throw err; // only a retired or unknown model is worth retrying
+      }
+    }
+    throw lastErr;
+  }
+
+  async transcribeWith(blob, model) {
     const ext = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
     const form = new FormData();
     form.append("file", blob, `speech.${ext}`);
-    form.append("model", STT_MODEL);
+    form.append("model", model);
     form.append("language", "en");
     form.append("response_format", "json");
     form.append("temperature", "0");
@@ -155,8 +185,19 @@ export class CloudEars {
       throw e;
     }
     if (!res.ok) {
-      const e = new Error(res.status === 401 ? "The Groq key was rejected" : res.status === 429 ? "Listening hit Groq's free limit for now" : `Listening error ${res.status}`);
+      const detail = (await res.json().catch(() => null))?.error?.message || "";
+      console.warn("Groq listening error", res.status, detail);
+      const e = new Error(
+        res.status === 401
+          ? "The Groq key was rejected"
+          : res.status === 429
+            ? "Listening hit Groq's free limit for now"
+            : res.status === 400
+              ? "Didn't catch that, try again"
+              : `Listening error ${res.status}`,
+      );
       e.status = res.status;
+      e.modelProblem = /model/i.test(detail) && /decommission|not found|does not exist|not supported|no longer/i.test(detail);
       throw e;
     }
     return ((await res.json()).text || "").trim();
