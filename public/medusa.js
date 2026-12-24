@@ -573,7 +573,9 @@ export class Medusa {
   /** A thick, glossy, split serpent tongue that slithers out while she talks. */
   drawTongue(ctx, t, ts) {
     const DUR = 700;
-    const quiet = this.mouth < 0.12; // only in the gaps between words, so it never hides them
+    const sounding = ts - this.levelAt < 250;
+    const quiet = !sounding; // only in silences between sentences, so it never hides her words
+    if (this.tongueStart && sounding) this.tongueStart = Math.min(this.tongueStart, ts - DUR * 0.75); // tuck it in as she speaks
     if (!this.tongueStart && this.state === "speaking" && quiet && ts > this.nextTongue) {
       this.tongueStart = ts;
       this.nextTongue = ts + 6000 + Math.random() * 6000;

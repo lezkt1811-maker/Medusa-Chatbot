@@ -11,6 +11,7 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
+const SENTENCES = /[^.!?]+[.!?]+/g;
 const GREETING = "Oh, hi! You looked right at me and you didn't turn to stone, I love that for us. When's your birthday? The snakes have a bet going.";
 
 const STATUS_TEXT = {
@@ -489,7 +490,7 @@ async function startCall() {
   spokenSoFar = "";
   capYou.textContent = "";
   setState("thinking"); // she starts "speaking" when her voice is actually heard
-  GREETING.match(/[^.!?]+[.!?]+/g).forEach(speak);
+  GREETING.match(SENTENCES).forEach(speak);
   if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
 }
 
@@ -606,6 +607,7 @@ function preloadVoice() {
     } else if (s.type === "upgrade-skipped") console.info("GPU voice not used:", s);
     else if (s.type === "ready") {
       voiceReady = true;
+      if (!inCall && voice.mode === "kokoro") voice.prepare(GREETING.match(SENTENCES));
       console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
       note("Medusa's voice is ready 🐍", 3000);
     } else if (s.type === "error") {
