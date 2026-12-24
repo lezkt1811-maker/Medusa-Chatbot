@@ -3,7 +3,7 @@
 //   POST /api/chat    { history, snapshot?, chart? } -> streamed reply (SSE)
 //   POST /api/chart   { images: [jpeg data URLs] } -> { chart }   (reads StarChart13 screenshots)
 //   POST /api/stt     recorded audio -> { text }        (hears people in Brave, Firefox...)
-//   POST /api/tts     { text, voice } -> audio/wav      (Gemini voice; needs GEMINI_API_KEY)
+//   POST /api/tts     { text, voice } -> audio/mpeg     (Cloudflare's fast voice; no key)
 //
 // She thinks with Google Gemini's free tier. When a model reaches its free limit she moves to the
 // next one, then to Cloudflare's own free AI, so she keeps talking.
@@ -21,8 +21,12 @@ const GEMINI_MODELS = [
 ];
 const BACKUP_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const HEARING_MODEL = "@cf/openai/whisper-large-v3-turbo";
-const VOICE_MODEL = "gemini-3.8-flash-lite-tts";
-const VOICES = { hannah: "Sulafat", autumn: "Despina", diana: "Kore" };
+const VOICE_MODEL = "@cf/deepgram/aura-1"; // answers in about half a second
+const VOICES = { hannah: "luna", autumn: "asteria", diana: "hera" };
+// Her voice and her brain share one free daily allowance (10,000 neurons), and the voice uses it
+// fastest: about 1,364 per 1,000 letters. This many letters a day leaves enough for her to keep
+// thinking. After that the page makes her voice on the visitor's own device until midnight UTC.
+const VOICE_LETTERS_A_DAY = 4500;
 const ORIGINS = ["https://lezkt1811-maker.github.io", "https://starchart13.com", "https://www.starchart13.com"];
 // Google's terms don't allow the free tier for visitors in the EEA, UK or Switzerland:
 // they get the Cloudflare brain.
@@ -52,7 +56,7 @@ export default {
     const { pathname } = new URL(request.url);
     const gemini = !!env.GEMINI_API_KEY && !NO_FREE_GEMINI.has(request.cf?.country);
     if (pathname === "/api/health") {
-      return json({ ok: true, brain: gemini ? "gemini" : "cloudflare", stt: true, tts: gemini && !resting(VOICE_MODEL) });
+      return json({ ok: true, brain: gemini ? "gemini" : "cloudflare", stt: true, tts: !resting(VOICE_MODEL) && (await lettersUsed(env)) < VOICE_LETTERS_A_DAY });
     }
     if (request.method !== "POST") return json({ error: "Not found" }, 404);
     if (!ORIGINS.includes(origin)) return json({ error: "Medusa only answers on her own pages." }, 403);
@@ -65,7 +69,7 @@ export default {
       if (pathname === "/api/chat") return await chat(request, env, gemini, cors, json);
       if (pathname === "/api/chart") return await readChart(request, env, json);
       if (pathname === "/api/stt") return await hear(request, env, json);
-      if (pathname === "/api/tts") return await say(request, env, gemini, cors, json);
+      if (pathname === "/api/tts") return await say(request, env, cors, json);
       return json({ error: "Not found" }, 404);
     } catch (err) {
       console.error(pathname, err?.message);
@@ -229,30 +233,31 @@ function toBase64(bytes) {
 }
 
 // ---------------- speaking ----------------
-async function say(request, env, gemini, cors, json) {
-  const { text, voice } = await request.json().catch(() => ({}));
-  if (typeof text !== "string" || !text.trim()) return json({ error: { message: "text is required" } }, 400);
-  if (!gemini || resting(VOICE_MODEL)) return json({ error: { message: "Instant voice is resting" } }, 429);
-  const res = await fetch(`${GOOGLE}interactions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-    body: JSON.stringify({
-      model: VOICE_MODEL,
-      input: [{ type: "user_input", content: [{ type: "text", text: text.trim().slice(0, 400) }] }],
-      response_format: { type: "audio" },
-      generation_config: { speech_config: [{ voice: VOICES[voice] || VOICES.hannah }] },
-    }),
-  });
-  let audio;
-  if (res.ok) {
-    const d = await res.json();
-    audio = (d.steps || []).flatMap((s) => s.content || []).findLast((c) => c.type === "audio")?.data;
+/** Adds to today's count of spoken letters and returns the total. If it can't count, she doesn't spend. */
+async function lettersUsed(env, more = 0) {
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    const row = await env.DB.prepare("INSERT INTO voice (day, chars) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET chars = chars + ?2 RETURNING chars").bind(day, more).first();
+    return row.chars;
+  } catch (err) {
+    console.error("voice count", err.message);
+    return Infinity;
   }
-  if (!audio) {
-    const err = res.ok ? new Error("no audio in reply") : await googleError(res);
+}
+
+async function say(request, env, cors, json) {
+  const body = await request.json().catch(() => ({}));
+  const text = typeof body.text === "string" ? body.text.trim().slice(0, 400) : "";
+  if (!text) return json({ error: { message: "text is required" } }, 400);
+  const rest = () => json({ error: { message: "Instant voice is resting" } }, 429);
+  if (resting(VOICE_MODEL) || (await lettersUsed(env, text.length)) > VOICE_LETTERS_A_DAY) return rest();
+  try {
+    const res = await env.AI.run(VOICE_MODEL, { text, speaker: VOICES[body.voice] || VOICES.hannah }, { returnRawResponse: true });
+    if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
+    return new Response(res.body, { headers: { ...cors, "Content-Type": "audio/mpeg" } });
+  } catch (err) {
     console.error(VOICE_MODEL, err.message);
-    restUntil[VOICE_MODEL] = Date.now() + (err.rest || 60) * 1000;
-    return json({ error: { message: "Instant voice is resting" } }, 429);
+    restUntil[VOICE_MODEL] = Date.now() + (/neuron|allocation/i.test(err.message) ? 3600 : 20) * 1000;
+    return rest();
   }
-  return new Response(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)), { headers: { ...cors, "Content-Type": "audio/wav" } });
 }

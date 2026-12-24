@@ -12,7 +12,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **🔮 Read my wheel.** Add 2 StarChart13 screenshots (planet list and wheel) and she reads the chart. The exact placements come from the list; signs, crowded houses and aspects are worked out by code (`public/chart.js`). Pictures are read once and not stored.
 - **True-sky knowledge.** The 13-sign dates and 13-house system from starchart13.com, precession, Medusa's own story, the serpent in women's sacred history, and which constellation the Sun is in today.
 
-- **A smooth, natural voice.** Add a free Groq API key (no credit card) and she answers instantly with Groq's Orpheus voices: Hannah, Autumn or Diana. Without a key she uses Kokoro, a free open-source voice made on your own device (slower; ~90 MB download, once). She never uses the browser's robotic voice, and her lips follow the actual sound.
+- **A smooth, natural voice.** She answers with Cloudflare's fast voice, no key needed. It has a daily free amount shared by all visitors; when it's used up she switches to Kokoro, a free voice made on the visitor's own device (slower; ~90 MB download, once). A free Groq key in ⚙️ uses Groq's Orpheus voices instead. She never uses the browser's robotic voice, and her lips follow the actual sound.
 
 **Free to run, and visitors need no key.** A free Cloudflare Worker (`worker/medusa-worker.js`) is her brain and ears. She thinks with Google Gemini's free tier; when that reaches its limit she switches to Cloudflare's own free AI. If the Worker can't be reached, the page falls back to asking the visitor for their own free Groq key.
 
@@ -22,7 +22,8 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 ## The Worker
 
-- **Where the Gemini key goes:** Cloudflare dashboard → Workers → `medusa-chatbot` → Settings → Variables and Secrets → Add → type **Secret**, name `GEMINI_API_KEY`. Never put it in this repo. Until it's there she uses Cloudflare's free AI.
+- **Gemini is optional** (only for thinking, not her voice). **Where the key goes:** Cloudflare dashboard → Workers → `medusa-chatbot` → Settings → Variables and Secrets → Add → type **Secret**, name `GEMINI_API_KEY`. Never put it in this repo. Until it's there she uses Cloudflare's free AI.
+- **Her voice needs no key.** It uses the `medusa-voice` database to count spoken letters, so talking can't use up the allowance she thinks with. Change `VOICE_LETTERS_A_DAY` in the Worker to give her more.
 - **Free limits still exist.** There is no session timer, but both free tiers have daily limits shared by all visitors. Gemini's reset at midnight Pacific; Cloudflare's (10,000 "neurons" a day) at midnight UTC.
 - **Staying at $0:** keep billing off in the Google project that holds the key.
 - **Privacy:** Google may review and use free-tier chats, so the page tells visitors not to share private details. Google's terms also require adult users, and don't allow the free tier for visitors in the EEA, UK and Switzerland; the Worker sends those visitors to Cloudflare's AI.
