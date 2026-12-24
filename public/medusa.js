@@ -43,6 +43,10 @@ const MOTION = {
   speaking: { wave: 3.0, speed: 1.7, glow: 0.8, third: 0.45 },
 };
 
+// Frames a second. Phones refresh up to 120 times a second, and drawing that often takes power away
+// from making her voice, so she waits longest. While she thinks, her voice is being made: draw least.
+const FPS = { idle: 30, listening: 30, thinking: 20, speaking: 40 };
+const HAIR = 2 / 3; // the rippling serpents are drawn at two thirds size: looks the same, much lighter
 const REST = { jaw: 0, wide: 0, round: 0, press: 0, bite: 0, teeth: 0, tongueUp: 0, nod: 0, pause: 0 };
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (e0, e1, x) => {
@@ -132,6 +136,7 @@ export class Medusa {
     // Working copy of the portrait, redrawn each frame (the painted tongue moves in it).
     this.src = makeCanvas(w, h);
     this.srcCtx = this.src.getContext("2d");
+    this.srcCtx.drawImage(this.img, 0, 0);
     const tp = F.tongue?.painted;
     if (tp) {
       this.tongueStrip = makeCanvas(tp.x1 - tp.x0, tp.y1 - tp.y0);
@@ -145,26 +150,32 @@ export class Medusa {
       return;
     }
     // Mask of where the hair/serpents are: everything except the face, neck and body.
-    this.hairMask = makeCanvas(w, h);
+    const hw = Math.round(w * HAIR);
+    const hh = Math.round(h * HAIR);
+    this.small = makeCanvas(hw, hh);
+    this.small.getContext("2d").drawImage(this.img, 0, 0, hw, hh);
+    this.hairMask = makeCanvas(hw, hh);
     const hm = this.hairMask.getContext("2d");
-    const data = hm.createImageData(w, h);
+    const data = hm.createImageData(hw, hh);
     const { face } = F.hairWave;
-    for (let y = 0; y < h; y++) {
+    for (let row = 0; row < hh; row++) {
+      const y = row / HAIR;
       const below = 1 - smooth(640, 820, y); // fade out over shoulders/body
-      for (let x = 0; x < w; x++) {
+      for (let col = 0; col < hw; col++) {
+        const x = col / HAIR;
         const dx = (x - face.x) / face.rx;
         const dy = (y - face.y) / face.ry;
         const d = Math.sqrt(dx * dx + dy * dy);
         let a = smooth(1.0, 1.28, d); // 0 inside the face, 1 well outside it
         // keep the neck still too
         if (y > face.y && Math.abs(x - face.x) < 115) a *= smooth(face.y + face.ry * 0.6, face.y - 40, y) || 0;
-        const i = (y * w + x) * 4;
+        const i = (row * hw + col) * 4;
         data.data[i] = data.data[i + 1] = data.data[i + 2] = 255;
         data.data[i + 3] = Math.round(255 * a * below);
       }
     }
     hm.putImageData(data, 0, 0);
-    this.waveLayer = makeCanvas(w, h);
+    this.waveLayer = makeCanvas(hw, hh);
     this.prepareMouthAndLids();
   }
 
@@ -293,6 +304,7 @@ export class Medusa {
 
   // ---------- animation ----------
   frame(ts) {
+    if (ts - this.last < 1000 / FPS[this.state] - 3) return void requestAnimationFrame((n) => this.frame(n));
     const dt = Math.min(0.05, (ts - this.last) / 1000);
     this.last = ts;
     this.t += dt;
@@ -328,8 +340,10 @@ export class Medusa {
     ctx.translate(-px, -py);
 
     // 1. the painting (with her painted tongue swaying)
-    this.srcCtx.drawImage(this.img, 0, 0);
-    this.swayTongue(t, ts, dt);
+    if (F.tongue?.painted) {
+      this.srcCtx.drawImage(this.img, 0, 0);
+      this.swayTongue(t, ts, dt);
+    }
     ctx.drawImage(this.src, 0, 0);
 
     // 2. serpents ripple: wavy copy of the hair, masked away from her face
@@ -361,12 +375,13 @@ export class Medusa {
     const A = this.m.wave;
     const sp = this.m.speed;
     g.globalCompositeOperation = "copy";
-    const strip = 6;
+    const strip = 9;
     for (let y = 0; y < 840; y += strip) {
       const dx =
         A * Math.sin(y * 0.024 + t * sp) +
         A * 0.6 * Math.sin(y * 0.057 - t * sp * 1.4 + 1.3);
-      g.drawImage(this.src, 0, y, w, strip, dx, y + Math.sin(t * sp * 0.8 + y * 0.01) * A * 0.4, w, strip);
+      const dy = Math.sin(t * sp * 0.8 + y * 0.01) * A * 0.4;
+      g.drawImage(this.small, 0, y * HAIR, w * HAIR, strip * HAIR, dx * HAIR, (y + dy) * HAIR, w * HAIR, strip * HAIR + 0.5);
       g.globalCompositeOperation = "source-over";
     }
     g.globalCompositeOperation = "destination-in";

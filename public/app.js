@@ -73,15 +73,36 @@ voice.onError = (err) => {
   console.warn(err);
   note(`⚠ ${err.message} · using the free voice for now`, 10000, true);
 };
+// Her voice can take a while on a phone. Her words don't: if the voice isn't ready almost at once,
+// show the next sentence (unlit) so nobody sits waiting for an answer that's already here.
+const WORDS_AFTER_MS = 500;
+let waiting = []; // sentences she hasn't started saying yet
+let previewTimer = null;
+function previewSoon() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => {
+    const next = waiting[0];
+    if (!inCall || !next || next.shown || voice.sounding) return;
+    next.shown = true;
+    captionFor(next.sentence);
+    capHer.querySelectorAll(".said").forEach((w) => w.classList.remove("said"));
+  }, WORDS_AFTER_MS);
+}
 function speak(sentence, { aside = false } = {}) {
   sentence = sentence.trim();
   if (!sentence) return;
   pendingUtterances++;
+  const item = { sentence };
+  if (!aside) {
+    waiting.push(item);
+    if (waiting.length === 1) previewSoon();
+  }
   let done = false;
   let light = null;
   voice.speak(sentence, {
     onprogress: (p) => light?.(p),
     onstart: () => {
+      waiting = waiting.filter((w) => w !== item);
       // The caption appears with her voice, one sentence at a time, never ahead of it.
       spokenSoFar += (spokenSoFar ? " " : "") + sentence;
       light = captionFor(sentence);
@@ -101,6 +122,7 @@ function speak(sentence, { aside = false } = {}) {
       if (done) return;
       done = true;
       pendingUtterances = Math.max(0, pendingUtterances - 1);
+      if (waiting.length) previewSoon();
       // more is coming but isn't ready yet: she's thinking, not talking
       if (!replyDone && pendingUtterances === 0 && state === "speaking") setState("thinking");
       maybeBackToListening();
@@ -252,7 +274,7 @@ if (recognition) {
         finalBuffer = "";
         sendUserMessage(heard);
       }
-    }, 650);
+    }, 500);
   };
   recognition.onerror = async (e) => {
     if (e.error === "not-allowed") {
@@ -371,6 +393,8 @@ function interrupt() {
   abortCtrl?.abort();
   abortCtrl = null;
   voice.cancel();
+  waiting = [];
+  clearTimeout(previewTimer);
   pendingUtterances = 0;
   replyDone = true;
   // remember what she actually managed to say
