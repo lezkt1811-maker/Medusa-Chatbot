@@ -66,6 +66,8 @@ public/medusa.jpg  Medusa's portrait
 public/voice.js    Her voice: instant Groq Orpheus voice (free key) or the free Kokoro voice (never robotic)
 public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
 public/ears.js     Listening in Brave/Firefox: detects speech and transcribes it with Groq Whisper
+public/lips.js     Lip-sync: turns speech sounds + audio into timed mouth shapes
+public/mesh.js     Moves the painted face smoothly on the graphics chip
 public/say.js      How she pronounces things (Ophiuchus, years, 13-sign); add words here
 public/app.js      Call loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```

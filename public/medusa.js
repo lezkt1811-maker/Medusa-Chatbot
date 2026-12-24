@@ -3,6 +3,8 @@
 // her eyes and third eye glow, and the serpents in her hair ripple. Same API as before:
 //   new Medusa(container) · setState("idle"|"listening"|"thinking"|"speaking") · pulseMouth(strength)
 
+import { FaceMesh } from "./mesh.js";
+
 const IMAGE_URL = "medusa.jpg";
 
 // Everything specific to the portrait lives here. To use another picture, replace medusa.jpg
@@ -41,7 +43,7 @@ const MOTION = {
   speaking: { wave: 3.0, speed: 1.7, glow: 0.8, third: 0.45 },
 };
 
-const REST = { wide: 0, round: 0 };
+const REST = { jaw: 0, wide: 0, round: 0, press: 0, bite: 0, teeth: 0, tongueUp: 0, nod: 0, pause: 0 };
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (e0, e1, x) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -61,8 +63,9 @@ export class Medusa {
     this.state = "idle";
     this.m = { ...MOTION.idle };
     this.mouth = 0;
-    this.wide = 0; // lips stretched sideways, as in "ee"
-    this.round = 0; // lips drawn in, as in "oo"
+    // the shape of her mouth right now (see lips.js for what each one means)
+    this.wide = this.round = this.press = this.bite = this.teeth = this.tongueUp = 0;
+    this.nodNow = 0;
     this.shape = REST;
     this.energy = 0;
     this.level = 0;
@@ -113,6 +116,12 @@ export class Medusa {
   prepare() {
     const { w, h } = F;
     this.img = this.lightEyes(this.img);
+    try {
+      const m = F.mouth;
+      this.mesh = new FaceMesh(this.img, { x: m.x - m.reach, y: m.top, w: m.reach * 2, h: m.bottom - m.top }, m.lip);
+    } catch (err) {
+      console.info("Mouth drawn without WebGL:", err.message);
+    }
 
     // Soft blurred backdrop for the empty space on wide screens.
     this.backdrop = makeCanvas(184, 276);
@@ -301,8 +310,11 @@ export class Medusa {
 
     // gentle breathing and head movement (more while she talks)
     const talking = this.state === "speaking";
-    const sway = Math.sin(t * 0.5) * 0.35 + (talking ? Math.sin(t * 2.1) * 0.35 : 0);
-    const nod = Math.sin(t * 1.3) * 0.8 + (talking ? Math.sin(t * 3.3) * 1.2 : 0);
+    this.talk = lerp(this.talk || 0, talking ? 1 : 0, dt * 3);
+    const beat = this.nodNow; // rises on each stressed syllable
+    const sway = Math.sin(t * 0.5) * 0.35 + this.talk * (Math.sin(t * 1.3) * 0.4 + Math.sin(t * 2.1 + 1) * 0.22 + beat * 0.25 * Math.sin(t * 0.9));
+    const nod = Math.sin(t * 1.3) * 0.8 + this.talk * Math.sin(t * 1.9) * 0.9 + beat * 3.2;
+    const drift = this.talk * Math.sin(t * 0.8 + 2) * 1.6;
     const breathe = 1 + Math.sin(t * 1.25) * 0.004 + (this.state === "listening" ? 0.01 : 0);
 
     ctx.save();
@@ -310,7 +322,7 @@ export class Medusa {
     ctx.scale(this.s, this.s);
     const px = F.focus.x;
     const py = F.pivotY; // pivot around the chest
-    ctx.translate(px, py + nod);
+    ctx.translate(px + drift, py + nod);
     ctx.rotate((sway * Math.PI) / 180);
     ctx.scale(breathe, breathe);
     ctx.translate(-px, -py);
@@ -365,113 +377,160 @@ export class Medusa {
 
   drawMouth(ctx, t, dt) {
     this.energy = Math.max(0, this.energy - dt * 3.2);
-    let jaw = 0;
-    let shape = REST;
-    if (performance.now() - this.levelAt < 200) {
-      jaw = this.level; // the actual sound of her voice
-      shape = this.shape;
-    } // no sound, no movement: her lips never run ahead of her voice
-    jaw = Math.max(jaw, this.tongueExt * 0.35); // part the lips for the tongue
-    // lips open fast and close almost as fast, so separate syllables stay separate
-    this.mouth = lerp(this.mouth, jaw, Math.min(1, dt * (jaw > this.mouth ? 38 : 26)));
-    this.wide = lerp(this.wide, shape.wide * Math.min(1, jaw * 3), Math.min(1, dt * 18));
-    this.round = lerp(this.round, shape.round * Math.min(1, jaw * 3), Math.min(1, dt * 18));
-    if (this.mouth < 0.015 && this.wide < 0.02 && this.round < 0.02) return;
+    // Where the mouth should be right now. No sound, no movement.
+    const live = performance.now() - this.levelAt < 200;
+    const want = live ? { ...REST, ...this.shape, jaw: this.level } : REST;
+    const jaw = Math.max(want.jaw, this.tongueExt * 0.35); // part the lips for the serpent tongue
+    // Lip-synced shapes arrive already smooth; everything else is eased.
+    const ease = Math.min(1, dt * (live && want.synced ? 60 : 24));
+    this.mouth = lerp(this.mouth, jaw, ease);
+    for (const k of ["wide", "round", "press", "bite", "teeth", "tongueUp"]) this[k] = lerp(this[k], want[k], ease);
+    this.nodNow = lerp(this.nodNow, want.nod, Math.min(1, dt * 14));
+    const { mouth, wide, round, press, bite, teeth, tongueUp } = this;
+    if (mouth < 0.012 && wide < 0.02 && round < 0.02 && press < 0.02 && bite < 0.02) return;
 
     const mo = F.mouth;
-    const open = this.mouth * mo.open * (1 - this.wide * 0.25);
-    const drop = open * 0.5; // how far the chin comes down
-    // "ee" stretches the lips sideways, "oo" draws them in: for each column on screen, find
-    // which column of the painting belongs there
-    const k = this.round * 0.36 - this.wide * 0.18;
-    const from = (d) => (Math.abs(d) < 66 ? d * (1 + k * (1 - (d / 66) ** 2)) : d); // never as far as her jawline
-    const offAt = (d) => {
-      const a = Math.abs(from(d)) / mo.halfW;
-      return a >= 1 ? 0 : open * Math.pow(Math.cos((a * Math.PI) / 2), 0.9);
+    const { lip } = mo;
+    const open = Math.max(0, mouth * mo.open * (1 - wide * 0.2) * (1 - press));
+    const drop = open * 0.55; // the chin comes down with the jaw
+    const up = 0.22; // share of the opening taken by the upper lip
+    const R = 60; // sideways movement stops well inside her jawline
+    const side = round * 0.36 - wide * 0.16;
+    const arch = (d, half, p) => (Math.abs(d) >= half ? 0 : Math.cos(((d / half) * Math.PI) / 2) ** p);
+    // Where each point of the painting goes. d and v: distance from the middle of the lip line.
+    const move = (x, y, upper) => {
+      const d = x - mo.x;
+      const v = y - lip;
+      const near = v < 0 ? smooth(mo.top - lip, -10, v) : 1 - smooth(24, mo.chin - lip, v);
+      const nx = Math.abs(d) < R ? d * (1 - side * near * (1 - (d / R) ** 2)) : d;
+      const gap = open * arch(d, mo.halfW, 0.9);
+      const lips = arch(d, mo.halfW * 1.15, 0.7);
+      let ny = y;
+      if (upper) {
+        const k = smooth(mo.top - lip, 0, v);
+        ny -= gap * up * k;
+        ny -= bite * 2.6 * lips * k; // "f": the upper lip lifts off the teeth
+        ny += press * 5 * lips * Math.max(0, 1 - Math.abs(v + 9) / 10); // "m": lips roll in
+        ny -= round * 2.6 * lips * smooth(-22, -8, v) * (1 - smooth(-8, 0, v)); // fuller in "oo"
+      } else {
+        const chin = drop * arch(d, mo.reach, 2);
+        const c = mo.chin - lip;
+        ny += v < c ? lerp(gap, chin, v / c) : chin * (1 - (v - c) / (mo.bottom - mo.chin));
+        ny -= bite * 4.2 * lips * (1 - smooth(6, 34, v)); // the lower lip tucks under the teeth
+        ny -= press * 5.4 * lips * Math.max(0, 1 - Math.abs(v - 11) / 12);
+        ny += round * 3.2 * lips * smooth(4, 14, v) * (1 - smooth(16, 34, v));
+      }
+      return [mo.x + nx, ny];
     };
-    const dropAt = (d) => drop * Math.cos((Math.min(1, Math.abs(d) / mo.reach) * Math.PI) / 2) ** 2;
-    const up = 0.24; // share of the opening taken by the upper lip
 
-    let half = 0;
-    while (half < mo.reach && Math.abs(from(half)) < mo.halfW) half++;
+    // the opening between the lips, exactly where the two sheets part
+    const upperEdge = [];
+    const lowerEdge = [];
+    for (let d = -mo.halfW; d <= mo.halfW; d += 2) {
+      upperEdge.push(move(mo.x + d, lip, true));
+      lowerEdge.push(move(mo.x + d, lip, false));
+    }
+    if (open > 0.6 || bite > 0.05) this.drawInside(ctx, upperEdge, lowerEdge, { open, teeth, bite, tongueUp, round });
 
-    ctx.save();
-    // dark inside of the mouth
+    if (this.mesh && !this.mesh.lost) this.mesh.draw(ctx, move, this.s * this.dpr);
+    else this.drawColumns(ctx, move);
+
+    if (bite > 0.15) this.drawTeeth(ctx, upperEdge, Math.min(1, bite * 1.1), 3 + 3.5 * bite, true);
+  }
+
+  /** Inside of her mouth: darkness, tongue, teeth. */
+  drawInside(ctx, upperEdge, lowerEdge, { open, teeth, bite, tongueUp, round }) {
+    const mo = F.mouth;
     const inside = new Path2D();
-    for (let d = -half; d <= half; d++) inside.lineTo(mo.x + d, mo.lip - offAt(d) * up - 0.6);
-    for (let d = half; d >= -half; d--) inside.lineTo(mo.x + d, mo.lip + offAt(d) + 0.6);
+    for (const [x, y] of upperEdge) inside.lineTo(x, y - 1.2);
+    for (const [x, y] of [...lowerEdge].reverse()) inside.lineTo(x, y + 1.2);
     inside.closePath();
-    const grad = ctx.createLinearGradient(0, mo.lip - open * up, 0, mo.lip + open);
+    ctx.save();
+    const top = mo.lip - open * 0.25;
+    const grad = ctx.createLinearGradient(0, top, 0, mo.lip + open);
     grad.addColorStop(0, "#0e0106");
     grad.addColorStop(1, "#3d0a1e");
     ctx.fillStyle = grad;
     ctx.fill(inside);
     ctx.clip(inside);
 
-    if (open > 9) {
-      // her tongue resting behind the lower lip
-      ctx.fillStyle = `rgba(150,44,70,${Math.min(0.75, (open - 9) / 12).toFixed(2)})`;
+    const half = (upperEdge.at(-1)[0] - upperEdge[0][0]) / 2;
+    // tongue: resting low, or its tip lifted behind the teeth for "l", "t", "n", "th"
+    const lift = tongueUp * open * 0.75;
+    const tip = mo.lip + open * 1.12 - lift;
+    const show = Math.min(0.85, Math.max((open - 8) / 13, tongueUp * Math.min(1, open / 5)));
+    if (show > 0.02) {
+      const g = ctx.createLinearGradient(0, tip - open * 0.45, 0, tip + open * 0.4);
+      g.addColorStop(0, `rgba(196,74,98,${show.toFixed(2)})`);
+      g.addColorStop(1, `rgba(110,24,46,${show.toFixed(2)})`);
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.ellipse(mo.x, mo.lip + open * 1.08, half * 0.55, open * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(mo.x, tip + lift * 0.4, half * (0.56 - tongueUp * 0.12), open * 0.45 + lift * 0.4 + 0.5, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (open > 3) {
-      // upper teeth, following the curve of the upper lip
-      const span = half * 0.7;
-      const a = Math.min(0.8, (open - 3) / 8);
-      const h = Math.min(7, open * 0.42);
+    // upper teeth show whenever the lips part; lower teeth meet them in "s", "sh", "ee"
+    // (hidden behind the pushed-out lips in "oo" and "w")
+    const a = Math.min(0.85, Math.max((open - 2) / 7, teeth * Math.min(1, open / 1.5))) * (1 - 0.85 * round * (1 - teeth));
+    if (a > 0.03 && bite < 0.5) this.drawTeeth(ctx, upperEdge, a, Math.min(7.5, open * (0.42 + teeth * 0.22) + 0.8), false);
+    if (teeth > 0.2) {
+      const la = Math.min(0.6, teeth * 0.7);
       ctx.beginPath();
-      for (let d = -span; d <= span; d++) ctx.lineTo(mo.x + d, mo.lip - offAt(d) * up - 1);
-      for (let d = span; d >= -span; d--) ctx.lineTo(mo.x + d, mo.lip - offAt(d) * up + h * (1 - (d / span) ** 4));
+      lowerEdge.forEach(([x, y]) => ctx.lineTo(x, y + 1));
+      [...lowerEdge].reverse().forEach(([x, y]) => ctx.lineTo(x, y - Math.min(5, open * 0.45) * (1 - ((x - mo.x) / half) ** 4)));
       ctx.closePath();
-      const tg = ctx.createLinearGradient(mo.x - span, 0, mo.x + span, 0);
-      tg.addColorStop(0, "rgba(150,140,165,0)");
-      tg.addColorStop(0.3, `rgba(205,198,212,${a.toFixed(2)})`);
-      tg.addColorStop(0.7, `rgba(205,198,212,${a.toFixed(2)})`);
-      tg.addColorStop(1, "rgba(150,140,165,0)");
-      ctx.fillStyle = tg;
+      ctx.fillStyle = this.teethColor(ctx, half * 0.72, la);
       ctx.fill();
-      // two little fangs
-      const len = Math.min(12, open * 0.7);
-      for (const side of [-1, 1]) {
-        const d = side * span * 0.52;
-        const fx = mo.x + d;
-        const fy = mo.lip - offAt(d) * up - 1;
-        ctx.fillStyle = `rgba(236,228,236,${Math.min(0.95, a + 0.2).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.moveTo(fx - 2.8, fy);
-        ctx.quadraticCurveTo(fx - 1.3, fy + len * 0.6, fx + side * 0.6, fy + len);
-        ctx.quadraticCurveTo(fx + 1.7, fy + len * 0.5, fx + 2.8, fy);
-        ctx.closePath();
-        ctx.fill();
-      }
     }
     ctx.restore();
+  }
 
-    // The lips, chin and throat, moved in small tiles. The lower lip and chin come down together
-    // like a real jaw and the throat takes up the difference. The sideways stretch is strongest at
-    // the lips and fades out towards the nose and chin, so there's never a visible edge.
-    const col = 2;
-    const lips = (y) => (y < mo.lip ? smooth(mo.top, mo.lip - 10, y) : 1 - smooth(mo.lip + 22, mo.chin, y));
-    for (let d = -mo.reach; d < mo.reach; d += col) {
-      const mid = d + col / 2;
-      const off = offAt(mid);
-      const chin = dropAt(mid);
-      const shift = from(mid) - mid;
+  teethColor(ctx, span, a) {
+    const g = ctx.createLinearGradient(F.mouth.x - span, 0, F.mouth.x + span, 0);
+    g.addColorStop(0, "rgba(150,140,165,0)");
+    g.addColorStop(0.3, `rgba(205,198,212,${a.toFixed(2)})`);
+    g.addColorStop(0.7, `rgba(205,198,212,${a.toFixed(2)})`);
+    g.addColorStop(1, "rgba(150,140,165,0)");
+    return g;
+  }
+
+  /** Upper teeth and her two little fangs, hanging from the edge of the upper lip. */
+  drawTeeth(ctx, edge, a, h, short) {
+    const mo = F.mouth;
+    const half = (edge.at(-1)[0] - edge[0][0]) / 2;
+    const span = half * (short ? 0.55 : 0.7);
+    const row = edge.filter(([x]) => Math.abs(x - mo.x) <= span);
+    if (row.length < 3) return;
+    ctx.beginPath();
+    for (const [x, y] of row) ctx.lineTo(x, y - 1);
+    for (const [x, y] of [...row].reverse()) ctx.lineTo(x, y + h * (1 - ((x - mo.x) / span) ** 4));
+    ctx.closePath();
+    ctx.fillStyle = this.teethColor(ctx, span, a);
+    ctx.fill();
+    const len = h * 1.55;
+    ctx.fillStyle = `rgba(236,228,236,${Math.min(0.95, a + 0.15).toFixed(2)})`;
+    for (const s of [-1, 1]) {
+      const [fx, y] = row.reduce((b, p) => (Math.abs(p[0] - mo.x - s * span * 0.52) < Math.abs(b[0] - mo.x - s * span * 0.52) ? p : b));
+      ctx.beginPath();
+      ctx.moveTo(fx - 2.6, y - 1);
+      ctx.quadraticCurveTo(fx - 1.2, y + len * 0.6, fx + s * 0.6, y + len);
+      ctx.quadraticCurveTo(fx + 1.6, y + len * 0.5, fx + 2.6, y - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  /** Simpler version for the rare phone without WebGL: the same movement in upright slices. */
+  drawColumns(ctx, move) {
+    const mo = F.mouth;
+    const cuts = [[mo.top, mo.lip, true], [mo.lip, mo.lip + 24, false], [mo.lip + 24, mo.chin, false], [mo.chin, mo.bottom, false]];
+    for (let d = -mo.reach; d < mo.reach; d += 2) {
       const x = mo.x + d;
-      const w = col + 0.6;
-      const rows = Math.abs(shift) > 0.3 ? 6 : 200; // tile height; plain columns where nothing shifts
-      const upK = 1 - (off * up) / (mo.lip - mo.top);
-      for (let y = mo.top; y < mo.lip; y += rows) {
-        const h = Math.min(rows, mo.lip - y);
-        ctx.drawImage(this.src, x + (rows > 6 ? 0 : shift * lips(y + h / 2)), y, col, h, x, mo.top + (y - mo.top) * upK, w, h * upK + (y + h < mo.lip ? 0.5 : 0));
+      for (const [y0, y1, upper] of cuts) {
+        const [ax, ay] = move(x, y0 === mo.top ? y0 : y0, upper);
+        const [bx] = move(x + 2, y0, upper);
+        const [, by] = move(x, y1, upper);
+        ctx.drawImage(this.src, x, y0, 2, y1 - y0, ax, ay, bx - ax + 0.6, by - ay + 0.4);
       }
-      const lowK = (mo.chin + chin - mo.lip - off) / (mo.chin - mo.lip);
-      for (let y = mo.lip; y < mo.chin; y += rows) {
-        const h = Math.min(rows, mo.chin - y);
-        ctx.drawImage(this.src, x + (rows > 6 ? 0 : shift * lips(y + h / 2)), y, col, h, x, mo.lip + off + (y - mo.lip) * lowK, w, h * lowK + 0.5);
-      }
-      if (chin > 0.1) ctx.drawImage(this.src, x, mo.chin, col, mo.bottom - mo.chin, x, mo.chin + chin, w, mo.bottom - mo.chin - chin);
     }
   }
 
@@ -680,12 +739,16 @@ export class Medusa {
   }
 
   drawBlink(ctx, ts) {
+    // people tend to blink when a phrase ends
+    const paused = this.state === "speaking" && this.shape.pause > 0.5;
+    if (paused && !this.wasPaused && this.nextBlink - ts < 3400) this.nextBlink = ts;
+    this.wasPaused = paused;
     if (ts > this.nextBlink) {
       this.blinkStart = ts;
       this.nextBlink = ts + 2600 + Math.random() * 4200;
       if (Math.random() < 0.15) this.nextBlink = ts + 260; // occasional double blink
     }
-    const p = (ts - this.blinkStart) / 170;
+    const p = (ts - this.blinkStart) / 190;
     const k = p > 0 && p < 1 ? Math.sin(p * Math.PI) : 0;
     this.blinkK = k;
     if (k < 0.03) return;

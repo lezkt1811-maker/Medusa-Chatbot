@@ -10,6 +10,7 @@
 // onlevel(0..1, { wide, round }) reports mouth shapes about 60×/s so her lips follow the sound.
 
 import { sayable } from "./say.js";
+import { makeTrack } from "./lips.js";
 
 const CLOUD_KEY_STORE = "medusa.groqKey";
 const CLOUD_VOICE_STORE = "medusa.groqVoice";
@@ -70,7 +71,8 @@ class KokoroClient {
     });
     this.readyPromise.catch(() => {});
   }
-  load() {
+  /** Starts the helper thread (small); load() then downloads the voice itself (big). */
+  startWorker() {
     if (this.worker || this.failed) return;
     try {
       this.worker = new Worker(new URL("./kokoro-worker.js", import.meta.url), { type: "module" });
@@ -88,14 +90,19 @@ class KokoroClient {
         this.onstatus?.(m);
       } else if (m.type === "error") {
         this.fail(m.message, m);
-      } else if (m.type === "audio" || m.type === "audio-error") {
+      } else if (m.type === "audio" || m.type === "audio-error" || m.type === "phonemes") {
         const p = this.pending.get(m.id);
         if (!p) return; // cancelled
         this.pending.delete(m.id);
-        m.type === "audio" ? p.resolve(m) : p.reject(new Error(m.message));
+        m.type === "audio-error" ? p.reject(new Error(m.message)) : p.resolve(m);
       }
     };
     this.worker.onerror = (e) => this.fail(e.message || "voice worker failed");
+  }
+  load() {
+    this.startWorker();
+    if (this.loading || !this.worker) return;
+    this.loading = true;
     // The big GPU model downloads in the background unless the visitor asked to save data.
     this.worker.postMessage({ type: "load", allowGpu: !navigator.connection?.saveData });
   }
@@ -109,6 +116,16 @@ class KokoroClient {
   whenReady() {
     this.load();
     return this.readyPromise;
+  }
+  /** The speech sounds in a sentence, for lip-sync when another voice is speaking. */
+  phonemes(text) {
+    this.startWorker();
+    if (!this.worker) return Promise.resolve("");
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++;
+      this.pending.set(id, { resolve: (m) => resolve(m.phonemes), reject });
+      this.worker.postMessage({ type: "phonemes", id, text });
+    });
   }
   generate(text) {
     return new Promise((resolve, reject) => {
@@ -180,6 +197,19 @@ export class Voice {
     const ctrl = new AbortController();
     const audio = engine === "cloud" ? this.fetchCloud(text, ctrl.signal) : this.kokoroAudio(text);
     const item = { text, cb, ctrl, engine, audio };
+    // Lip-sync is worked out before the sentence plays. If it's late or fails, her mouth follows
+    // the tone of her voice instead, and she's never held up for it.
+    const sounds = engine === "cloud" ? this.kokoro.phonemes(text).catch(() => "") : null;
+    item.ready = audio.then(async (buffer) => {
+      const ipa = buffer.phonemes ?? (await Promise.race([sounds, new Promise((r) => setTimeout(r, 350, ""))]));
+      try {
+        item.track = ipa ? makeTrack(ipa, buffer) : null;
+      } catch (err) {
+        console.warn("lip-sync:", err);
+      }
+      return buffer;
+    });
+    item.ready.catch(() => {});
     item.audio.catch(() => {}); // handled when it's this item's turn
     this.queue.push(item);
     if (!this.playing) this.playNext();
@@ -255,9 +285,10 @@ export class Voice {
   // ---------------- Kokoro ----------------
   async kokoroAudio(text) {
     await this.kokoro.whenReady(); // waits while the voice downloads
-    const { data, sr } = await this.kokoro.generate(text);
+    const { data, sr, phonemes } = await this.kokoro.generate(text);
     const buffer = this.ctx.createBuffer(1, data.length, sr);
     buffer.copyToChannel(data, 0);
+    buffer.phonemes = phonemes || "";
     return buffer;
   }
 
@@ -311,7 +342,7 @@ export class Voice {
     this.playing = item;
     let buffer;
     try {
-      buffer = await item.audio;
+      buffer = await item.ready;
     } catch (err) {
       if (item.ctrl.signal.aborted || err?.name === "AbortError") return;
       this.onError?.(err);
@@ -349,7 +380,8 @@ export class Voice {
   }
 
   /**
-   * Reads mouth shapes from the sound itself, about 60 times a second:
+   * Moves her mouth while a sentence plays, about 60 times a second. Normally from the lip-sync
+   * track (lips.js). Without one, it reads rough shapes from the sound itself:
    *  level  how open the jaw is (loudness, measured against her own recent peak)
    *  wide   lips stretched, as in "ee" or "s"  ·  round  lips drawn in, as in "oo" or "w"
    */
@@ -366,8 +398,18 @@ export class Voice {
     this.tone ??= -60;
     this.toneDev ??= 40;
     const clamp = (x) => Math.min(1, Math.max(0, x));
+    // sound reaches the ear a little after the clock says so (a lot later on Bluetooth)
+    const delay = Math.min(0.5, this.ctx.outputLatency || this.ctx.baseLatency || 0);
     const tick = () => {
       if (this.playing !== item) return;
+      if (item.track) {
+        const now = this.ctx.currentTime - item.startedAt - delay;
+        const { jaw, tongue, ...shape } = item.track.at(now);
+        item.cb.onprogress?.(item.track.progress(now));
+        item.cb.onlevel?.(jaw, { ...shape, tongueUp: tongue, synced: true });
+        this.levelRaf = requestAnimationFrame(tick);
+        return;
+      }
       item.cb.onprogress?.(clamp((this.ctx.currentTime - item.startedAt) / item.duration));
       this.analyser.getByteTimeDomainData(this.levelBuf);
       this.analyser.getByteFrequencyData(freq);
