@@ -60,4 +60,4 @@ export function buildParams(messages, model = DEFAULT_MODEL) {
   };
 }
 
-export const REFUSAL_LINE = " ...Even a gorgon has words she will not speak. Ask me something else, mortal.";
+export const REFUSAL_LINE = " No. Even a Gorgon chooses which words to let out. Ask me something else.";

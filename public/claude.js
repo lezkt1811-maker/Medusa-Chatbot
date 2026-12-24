@@ -1,14 +1,21 @@
-// Talks to Claude in one of two ways:
-//  - "server": the Node server (npm start) holds the API key and streams replies over SSE.
-//  - "browser": static hosting such as GitHub Pages. The caller pastes their own Anthropic
-//    API key; it is kept only in this browser and sent only to api.anthropic.com.
+// Medusa's brain, in one of two ways:
+//  - "server": the free Cloudflare Worker in config.js (or the local Node server) holds the keys
+//    and streams replies over SSE. Visitors need nothing.
+//  - "browser": the Worker can't be reached, so the caller uses their own free Groq key (or
+//    Anthropic key). Keys are kept only in this browser and sent only to those services.
 import { buildMessages, buildParams, REFUSAL_LINE } from "./request.js";
+import { MEDUSA_SYSTEM_PROMPT } from "./prompt.js";
+import { getCloudKey } from "./voice.js";
+import { BRAIN_URL } from "./config.js";
 
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm";
 const KEY_STORE = "medusa.anthropicKey";
 
 let mode = null;
 let info = {};
+let base = ""; // where the server lives: "" is this same site
+/** Full address of one of the server's functions, e.g. "api/tts". */
+export const serverUrl = (path) => base + path;
 /** What the server (if any) offers, e.g. { tts: true } when it has an ElevenLabs key. */
 export const serverInfo = () => info;
 let memoryKey = ""; // used when localStorage is unavailable (private mode, etc.)
@@ -16,15 +23,20 @@ let sdkPromise = null;
 
 export async function detectMode() {
   if (mode) return mode;
-  try {
-    const res = await fetch("api/health", { cache: "no-store" });
-    const data = res.ok ? await res.json() : null;
-    if (data?.ok) {
-      info = data;
-      return (mode = "server");
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  for (const b of local ? ["", BRAIN_URL] : [BRAIN_URL]) {
+    if (!b && !local) continue;
+    try {
+      const res = await fetch(`${b}api/health`, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+      const data = res.ok ? await res.json() : null;
+      if (data?.ok) {
+        info = data;
+        base = b;
+        return (mode = "server");
+      }
+    } catch {
+      /* not there: try the next one */
     }
-  } catch {
-    /* no server: static hosting */
   }
   return (mode = "browser");
 }
@@ -60,7 +72,7 @@ export function clearKey() {
 export class KeyError extends Error {
   constructor(code, message) {
     super(message);
-    this.code = code; // "need-key" | "bad-key"
+    this.code = code; // "need-key" | "bad-key" (Anthropic) | "bad-groq-key"
   }
 }
 
@@ -69,13 +81,113 @@ const abortError = () => new DOMException("aborted", "AbortError");
 /** Stream Medusa's reply. Calls onText(chunk) for each piece of text. */
 export async function streamReply({ history, snapshot, signal, onText }) {
   await detectMode();
-  return mode === "server"
-    ? viaServer({ history, snapshot, signal, onText })
-    : viaBrowser({ history, snapshot, signal, onText });
+  if (mode === "server") {
+    let said = false;
+    try {
+      return await viaServer({ history, snapshot, signal, onText: (t) => ((said = true), onText(t)) });
+    } catch (err) {
+      // Shared free limit used up: carry on with this visitor's own key, if they added one.
+      if (signal?.aborted || said || !(getKey() || getCloudKey())) throw err;
+    }
+  }
+  // On static hosting: Claude if the visitor added an Anthropic key, otherwise the free Groq brain.
+  if (getKey()) return viaBrowser({ history, snapshot, signal, onText });
+  if (getCloudKey()) return viaGroq({ history, signal, onText });
+  throw new KeyError("need-key", "Add your free Groq key so Medusa can think.");
+}
+
+// ---------------- Free brain: Groq (OpenAI-compatible chat API) ----------------
+// Groq's free tier has per-model daily limits and retires models from time to time, so she
+// tries these in order and moves on when one is unavailable or used up for the day.
+const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODELS = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+];
+const groqSkipUntil = {}; // model -> time before which it isn't retried (rate-limited this visit)
+
+async function viaGroq({ history, signal, onText }) {
+  const apiKey = getCloudKey();
+  const today = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const messages = [
+    { role: "system", content: `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.` },
+    ...buildMessages(history, null), // text only: the free models don't see the camera
+  ];
+
+  let lastError = null;
+  for (const model of GROQ_MODELS) {
+    if (groqSkipUntil[model] > Date.now()) continue;
+    const body = { model, messages, max_tokens: 400, temperature: 0.9, stream: true };
+    if (model.startsWith("openai/gpt-oss")) Object.assign(body, { reasoning_effort: "low", include_reasoning: false });
+
+    let res;
+    try {
+      res = await fetch(GROQ_CHAT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (signal?.aborted) throw abortError();
+      throw new Error("Could not reach Groq. Check your connection.", { cause: err });
+    }
+
+    if (res.status === 401 || res.status === 403) {
+      throw new KeyError("bad-groq-key", "That Groq key was rejected. Make a new one at console.groq.com/keys.");
+    }
+    if (!res.ok || !res.body) {
+      const err = await res.json().catch(() => ({}));
+      const msg = err?.error?.message || `Groq error ${res.status}`;
+      // Retired, unknown or rate-limited model: try the next one.
+      if (res.status === 429 || res.status === 404 || /decommission|not found|does not exist|model/i.test(msg)) {
+        const wait = Number(res.headers.get("retry-after")) || 60;
+        groqSkipUntil[model] = Date.now() + Math.max(wait, 30) * 1000;
+        lastError = res.status === 429 ? new Error("Medusa has spoken too much today on the free tier. Try again later.") : new Error(msg);
+        continue;
+      }
+      throw new Error(msg);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n")) !== -1) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line.startsWith("data:")) continue;
+          const data = line.slice(5).trim();
+          if (data === "[DONE]") return;
+          let chunk;
+          try {
+            chunk = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          if (chunk.error) throw new Error(chunk.error.message || "Groq error");
+          const text = chunk.choices?.[0]?.delta?.content;
+          if (text) onText(text);
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted) throw abortError();
+      throw err;
+    }
+    return;
+  }
+  throw lastError || new Error("Medusa couldn't find a free voice to think with right now. Try again later.");
 }
 
 async function viaServer({ history, snapshot, signal, onText }) {
-  const res = await fetch("api/chat", {
+  const res = await fetch(serverUrl("api/chat"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ history, snapshot }),

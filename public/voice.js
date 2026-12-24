@@ -145,9 +145,10 @@ export class Voice {
     return this.mode !== "kokoro" || this.kokoro.ready;
   }
 
-  /** Decide which engine to use. serverTts: does the local server have a voice key? */
-  configure({ serverTts = false } = {}) {
-    this.mode = serverTts ? "cloud-server" : getCloudKey() ? "cloud-direct" : "kokoro";
+  /** Decide which engine to use: the visitor's own Groq key, the server's voice, or Kokoro. */
+  configure({ serverTts = false, ttsUrl = "api/tts" } = {}) {
+    this.ttsUrl = ttsUrl;
+    this.mode = getCloudKey() ? "cloud-direct" : serverTts ? "cloud-server" : "kokoro";
   }
 
   /** Must be called from a click/tap so audio is allowed to play. */
@@ -244,7 +245,7 @@ export class Voice {
     try {
       res =
         this.mode === "cloud-server"
-          ? await fetch("api/tts", {
+          ? await fetch(this.ttsUrl, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ text, voice }),

@@ -1,6 +1,6 @@
 import { Medusa } from "./medusa.js";
 import { CloudEars } from "./ears.js";
-import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, warmup } from "./claude.js";
+import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +10,7 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
-const GREETING = "Ugh, another mortal who thinks they know their sign; go on, tell me your birthday.";
+const GREETING = "You looked me in the eye and you're still breathing. Good. Tell me your birthday, and I'll tell you where the Sun really was.";
 
 const STATUS_TEXT = {
   idle: "Mic muted · tap the mic or type",
@@ -159,10 +159,13 @@ let recognizing = false;
 // the same in every browser; without one she tries the browser's built-in recognition.
 const builtInEars = recognition && !navigator.brave ? recognition : null;
 let builtInBroken = false;
-const useCloudEars = () => !!getCloudKey();
-const canHear = () => (!!builtInEars && !builtInBroken) || !!getCloudKey();
+// With neither, Medusa's own server listens (no key needed).
+const browserHears = () => !!builtInEars && !builtInBroken;
+const useCloudEars = () => !!getCloudKey() || (!!serverInfo().stt && (aiMode || !browserHears()));
+const canHear = () => browserHears() || useCloudEars();
 const ears = new CloudEars({
   getKey: getCloudKey,
+  serverUrl: () => serverUrl("api/stt"),
   onHearing: () => {
     if (state !== "listening") return;
     capYou.textContent = "🎙 …";
@@ -185,7 +188,7 @@ function setAiMode(on) {
   } catch {}
   ears.aiMode = on;
   ears.release(); // reopen the mic with the new settings next time she listens
-  if (on && !getCloudKey()) note("AI vs AI mode needs a free Groq key in ⚙️", 8000, true);
+  if (on && !getCloudKey() && !serverInfo().stt) note("AI vs AI mode needs a free Groq key in ⚙️", 8000, true);
   else if (on) note("🤖 AI vs AI mode on", 3000);
 }
 function micBlocked() {
@@ -237,7 +240,7 @@ if (recognition) {
     if (["not-allowed", "network", "service-not-allowed", "language-not-supported"].includes(e.error)) {
       // the browser's speech service isn't available: switch to the cloud ears if we can
       builtInBroken = true;
-      if (getCloudKey()) {
+      if (useCloudEars()) {
         if (state === "listening") startListening();
       } else {
         openTyping(true);
@@ -415,6 +418,7 @@ async function sendUserMessage(text) {
     capHer.textContent = `⚠ ${err.message}`;
     if (err instanceof KeyError) {
       if (err.code === "bad-key") clearKey();
+      if (err.code === "bad-groq-key") setCloudKey("");
       stopListening();
       setState("idle");
       askForKey(() => startListening());
@@ -435,7 +439,7 @@ async function startCall() {
   inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
   if (usesFreeVoice()) preloadVoice();
-  voice.configure({ serverTts: serverInfo().tts });
+  voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
   call.classList.add("in-call");
   $("callBtn").title = "End call";
   callStart = Date.now();
@@ -489,7 +493,7 @@ function openTyping(open) {
 // ---------- controls ----------
 $("callBtn").addEventListener("click", async () => {
   if (inCall) return endCall();
-  if ((await detectMode()) === "browser" && !getKey()) return askForKey(startCall);
+  if ((await detectMode()) === "browser" && !getKey() && !getCloudKey()) return askForKey(startCall);
   startCall();
 });
 
@@ -498,7 +502,7 @@ let afterKey = null;
 function askForKey(then) {
   afterKey = then;
   $("keyInput").value = "";
-  $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-...";
+  $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-... (optional)";
   $("cloudInput").value = "";
   $("cloudInput").placeholder = getCloudKey() ? "Saved ✓ (leave blank to keep)" : "Paste your free Groq key (gsk_…)";
   fillVoices();
@@ -508,16 +512,16 @@ function askForKey(then) {
 $("keyForm").addEventListener("submit", (e) => {
   const key = $("keyInput").value.trim();
   if (e.submitter?.value === "cancel") return;
-  if (document.body.classList.contains("byok") && !key && !getKey()) {
+  if (document.body.classList.contains("byok") && !key && !getKey() && !$("cloudInput").value.trim() && !getCloudKey()) {
     e.preventDefault();
-    $("keyInput").focus();
+    $("cloudInput").focus();
     return;
   }
   if (key) setKey(key);
   const cloudKey = $("cloudInput").value.trim();
   if (cloudKey) setCloudKey(cloudKey);
   setAiMode($("aiMode").checked);
-  if (inCall) voice.configure({ serverTts: serverInfo().tts });
+  if (inCall) voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
   if (usesFreeVoice()) preloadVoice();
   call.classList.add("has-key");
   const next = afterKey;
@@ -527,7 +531,7 @@ $("keyForm").addEventListener("submit", (e) => {
 $("forgetKey").addEventListener("click", () => {
   clearKey();
   setCloudKey("");
-  if (inCall) voice.configure({ serverTts: serverInfo().tts });
+  if (inCall) voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
   call.classList.remove("has-key");
   $("keyDialog").close();
   capHer.textContent = "Keys forgotten. They're no longer stored in this browser.";
@@ -536,7 +540,7 @@ $("keyBtn").addEventListener("click", () => askForKey(null));
 detectMode().then((m) => {
   call.classList.toggle("byok", m === "browser");
   document.body.classList.toggle("byok", m === "browser");
-  call.classList.toggle("has-key", !!getKey());
+  call.classList.toggle("has-key", !!(getKey() || getCloudKey()));
   warmup();
   // Start the free voice's one-time download right away, unless she'll use the instant
   // voice or the visitor asked to save data.
@@ -598,7 +602,7 @@ $("previewVoice").addEventListener("click", () => {
   voice.unlock();
   const typed = $("cloudInput").value.trim();
   if (typed) setCloudKey(typed); // let them hear the instant voice before saving
-  voice.configure({ serverTts: serverInfo().tts });
+  voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
   if (voice.mode === "kokoro" && !voiceReady) {
     preloadVoice();
     $("previewVoice").textContent = "Loading…";
@@ -606,7 +610,7 @@ $("previewVoice").addEventListener("click", () => {
     return;
   }
   voice.cancel();
-  voice.speak("Oh, you again? Fine, ask me something worth my time, darling.", {
+  voice.speak("They called me a monster. I call it excellent boundaries.", {
     onlevel: (l) => medusa.setLevel(l),
   });
 });
