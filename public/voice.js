@@ -63,6 +63,7 @@ class KokoroClient {
     this.ready = false;
     this.failed = false;
     this.pending = new Map();
+    this.made = new Map(); // sentences prepared ahead of time
     this.nextId = 1;
     this.onstatus = null; // ({ type: "progress"|"ready"|"error", progress?, message? })
     this.readyPromise = new Promise((resolve, reject) => {
@@ -127,7 +128,20 @@ class KokoroClient {
       this.worker.postMessage({ type: "phonemes", id, text });
     });
   }
+  /** Makes these sentences ahead of time, so they can be said the moment they're needed. */
+  async prepare(sentences) {
+    await this.whenReady();
+    for (const text of sentences) {
+      const key = getKokoroVoice() + "|" + text;
+      if (this.made.has(key)) continue;
+      const job = this.generate(text); // shared if she needs it before it's finished
+      this.made.set(key, job);
+      await job.catch(() => this.made.delete(key));
+    }
+  }
   generate(text) {
+    const made = this.made.get(getKokoroVoice() + "|" + text);
+    if (made) return made;
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       this.pending.set(id, { resolve, reject });
@@ -158,6 +172,11 @@ export class Voice {
   preload(onstatus) {
     this.kokoro.onstatus = onstatus;
     this.kokoro.load();
+  }
+
+  /** Get the free voice's opening lines ready before the call starts. */
+  prepare(sentences) {
+    this.kokoro.prepare(sentences.map((s) => sayable(s.trim()))).catch(() => {});
   }
 
   get ready() {
