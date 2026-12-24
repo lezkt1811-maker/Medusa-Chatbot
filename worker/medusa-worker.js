@@ -1,6 +1,7 @@
 // Medusa's free brain, on Cloudflare Workers. Visitors need no key.
 //   GET  /api/health  what she can do right now
-//   POST /api/chat    { history, snapshot? } -> streamed reply (SSE)
+//   POST /api/chat    { history, snapshot?, chart? } -> streamed reply (SSE)
+//   POST /api/chart   { images: [jpeg data URLs] } -> { chart }   (reads StarChart13 screenshots)
 //   POST /api/stt     recorded audio -> { text }        (hears people in Brave, Firefox...)
 //   POST /api/tts     { text, voice } -> audio/wav      (Gemini voice; needs GEMINI_API_KEY)
 //
@@ -11,6 +12,7 @@
 // Variables and Secrets. Never put it in this file.
 import { MEDUSA_SYSTEM_PROMPT } from "../public/prompt.js";
 import { skyFacts } from "../public/sky.js";
+import { chartFacts, parseRows } from "../public/chart.js";
 
 const GOOGLE = "https://generativelanguage.googleapis.com/v1beta/";
 const GEMINI_MODELS = [
@@ -27,6 +29,10 @@ const ORIGINS = ["https://lezkt1811-maker.github.io", "https://starchart13.com",
 const NO_FREE_GEMINI = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH".split(" "));
 const MAX_TURNS = 30;
 const JPEG = "data:image/jpeg;base64,";
+const CHART_PROMPT = `These are screenshots of one StarChart13 astrology chart; a tall screenshot may be cut into overlapping pieces. Copy the planet list exactly as printed, one row per line, in this form:
+house|name|degrees|minutes|constellation|Rx
+Example: 4|Juno|12|7|Leo|Rx
+Leave the last part empty when the row has no Rx. Digits only for numbers. There are 13 signs, including Ophiuchus, and degrees can go above 30. List each row once. Skip anything you can't read; never guess, and don't read positions off a round wheel. If there is no list of rows, reply NONE. No other text.`;
 
 const restUntil = {}; // model -> time when it may be tried again
 const resting = (m) => (restUntil[m] || 0) > Date.now();
@@ -57,6 +63,7 @@ export default {
 
     try {
       if (pathname === "/api/chat") return await chat(request, env, gemini, cors, json);
+      if (pathname === "/api/chart") return await readChart(request, env, json);
       if (pathname === "/api/stt") return await hear(request, env, json);
       if (pathname === "/api/tts") return await say(request, env, gemini, cors, json);
       return json({ error: "Not found" }, 404);
@@ -79,7 +86,7 @@ async function chat(request, env, gemini, cors, json) {
   const frame = typeof body.snapshot === "string" && body.snapshot.startsWith(JPEG) && body.snapshot.length < 1.5e6 ? body.snapshot.slice(JPEG.length) : "";
 
   const today = new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago", dateStyle: "full" });
-  const system = `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.${skyFacts(turns)}${frame ? "" : "\nThere is no camera frame: you can't see the caller, their clothes or their room, so don't mention them."}`;
+  const system = `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.${skyFacts(turns)}${chartFacts(body.chart)}${frame ? "" : "\nThere is no camera frame: you can't see the caller, their clothes or their room, so don't mention them."}`;
 
   const { readable, writable } = new TransformStream();
   const out = writable.getWriter();
@@ -171,6 +178,34 @@ async function readEvents(stream, onData) {
     }
     if (done) return;
   }
+}
+
+// ---------------- reading a chart ----------------
+/** Reads the placements off the screenshots. Pictures are read once and never stored. */
+async function readChart(request, env, json) {
+  const body = await request.json().catch(() => ({}));
+  const images = (Array.isArray(body.images) ? body.images : []).filter((s) => typeof s === "string" && s.startsWith(JPEG) && s.length < 1.5e6).slice(0, 4);
+  if (!images.length) return json({ error: "Those pictures didn't come through. Try again." }, 400);
+  // all the pictures go in one request: read apart, she misses the rows below a cut
+  let reply;
+  try {
+    const r = await env.AI.run(BACKUP_MODEL, {
+      messages: [{ role: "user", content: [{ type: "text", text: CHART_PROMPT }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] }],
+      max_tokens: 1200,
+      temperature: 0,
+      chat_template_kwargs: { enable_thinking: false },
+    });
+    reply = r.choices?.[0]?.message?.content ?? r.response ?? "";
+  } catch (err) {
+    console.error("chart", err.message);
+    const used = /neuron|allocation/i.test(err.message);
+    return json({ error: used ? "Today's free chart readings are used up. Try again tomorrow." : "I couldn't read those just now. Try again in a moment." }, used ? 429 : 502);
+  }
+  const chart = parseRows(reply);
+  const has = (name) => chart.some((r) => r.name === name);
+  if (has("Sun") && has("Moon")) return json({ chart });
+  if (chart.length) return json({ error: "I can only see part of the list. Take the screenshot with every planet showing, then try again." }, 422);
+  return json({ error: "I can't find the list of planets. Add the screenshot that shows House, Name, Deg and Sign." }, 422);
 }
 
 // ---------------- hearing ----------------

@@ -9,6 +9,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
 - **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.
 - **Type instead** of talking at any time.
+- **🔮 Read my wheel.** Add 2 StarChart13 screenshots (planet list and wheel) and she reads the chart. The exact placements come from the list; signs, crowded houses and aspects are worked out by code (`public/chart.js`). Pictures are read once and not stored.
 - **True-sky knowledge.** The 13-sign dates and 13-house system from starchart13.com, precession, Medusa's own story, the serpent in women's sacred history, and which constellation the Sun is in today.
 
 - **A smooth, natural voice.** Add a free Groq API key (no credit card) and she answers instantly with Groq's Orpheus voices: Hannah, Autumn or Diana. Without a key she uses Kokoro, a free open-source voice made on your own device (slower; ~90 MB download, once). She never uses the browser's robotic voice, and her lips follow the actual sound.

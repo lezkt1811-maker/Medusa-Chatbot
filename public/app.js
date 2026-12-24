@@ -1,6 +1,6 @@
 import { Medusa } from "./medusa.js";
 import { CloudEars } from "./ears.js";
-import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
+import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
 import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
@@ -31,6 +31,7 @@ let camOn = false;
 let ccOn = true;
 let state = "idle";
 let history = [];
+let chart = null; // the placements read from her screenshots; kept only while the page is open
 let timerId = null;
 let callStart = 0;
 // AI vs AI mode: Medusa talks with another AI playing on this same phone
@@ -326,6 +327,7 @@ function stopListening() {
 }
 function startListening() {
   finalBuffer = "";
+  if ($("wheelDialog").open) return setState("idle"); // carries on when the dialog closes
   setState("listening");
   if (!useCloudEars()) return safeStart();
   if (ears.ready) return ears.start();
@@ -464,6 +466,7 @@ async function sendUserMessage(text) {
     await streamReply({
       history,
       snapshot: snapshot(),
+      chart,
       signal: ctrl.signal,
       onText: (data) => {
         if (abortCtrl !== ctrl) return;
@@ -504,7 +507,7 @@ function tick() {
   $("timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-async function startCall() {
+async function startCall({ showChart = false } = {}) {
   inCall = true;
   voice.inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
@@ -533,7 +536,10 @@ async function startCall() {
   spokenSoFar = "";
   capYou.textContent = "";
   setState("thinking"); // she starts "speaking" when her voice is actually heard
-  GREETING.match(SENTENCES).forEach(speak);
+  if (showChart) {
+    history = [];
+    sendUserMessage(CHART_MESSAGE);
+  } else GREETING.match(SENTENCES).forEach((s) => speak(s));
   if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
 }
 
@@ -553,6 +559,106 @@ function endCall() {
   setState("idle");
   statusEl.textContent = "Tap “Call Medusa” to begin";
 }
+
+// ---------- reading her wheel from screenshots ----------
+const CHART_MESSAGE = "Here's my chart! What do you see?";
+const shots = [null, null]; // { url (small picture for the dialog), images (what gets read) }
+let slot = 0;
+let readingChart = 0; // counts attempts, so a cancelled one is ignored when it comes back
+
+function drawShots() {
+  document.querySelectorAll(".shot").forEach((b, i) => {
+    const s = shots[i];
+    b.classList.toggle("full", !!s);
+    const what = i ? "Wheel" : "Planet list";
+    b.setAttribute("aria-label", s ? `${what} added. Tap to change it` : `Add ${what.toLowerCase()} screenshot`);
+    if (s) b.replaceChildren(Object.assign(new Image(), { src: s.url, alt: "" }));
+    else b.innerHTML = `<span>＋<br>${what}</span>`;
+  });
+  $("wheelGo").disabled = !shots.some(Boolean);
+  $("wheelForget").hidden = !chart;
+}
+
+/** Tall screenshots are read as two overlapping halves: the small print stays sharp and it's faster. */
+async function loadShot(file) {
+  const bmp = await createImageBitmap(file);
+  const w = Math.min(1080, bmp.width);
+  const h = Math.round((bmp.height * w) / bmp.width);
+  const cut = (y, height, outW = w) => {
+    const c = document.createElement("canvas");
+    const k = outW / w;
+    c.width = outW;
+    c.height = Math.round(height * k);
+    c.getContext("2d").drawImage(bmp, 0, -y * k, outW, h * k);
+    return c.toDataURL("image/jpeg", 0.85);
+  };
+  const half = Math.ceil(h * 0.54);
+  const images = h > w * 1.4 ? [cut(0, half), cut(h - half, half)] : [cut(0, h)];
+  const url = cut(0, h, 300);
+  bmp.close();
+  return { url, images };
+}
+
+$("wheelBtn").addEventListener("click", () => {
+  if (state === "listening") {
+    setState("idle"); // she doesn't listen while you're picking pictures
+    stopListening();
+  }
+  $("wheelNote").textContent = "";
+  drawShots();
+  $("wheelDialog").showModal();
+});
+document.querySelectorAll(".shot").forEach((b, i) =>
+  b.addEventListener("click", () => {
+    slot = i;
+    $("wheelFiles").value = "";
+    $("wheelFiles").click();
+  }),
+);
+$("wheelFiles").addEventListener("change", async (e) => {
+  const files = [...e.target.files].slice(0, 2);
+  try {
+    const loaded = await Promise.all(files.map(loadShot));
+    if (loaded.length === 2) [shots[0], shots[1]] = loaded;
+    else if (loaded.length) shots[slot] = loaded[0];
+    $("wheelNote").textContent = "";
+  } catch {
+    $("wheelNote").textContent = "That picture wouldn't open. Try another screenshot.";
+  }
+  drawShots();
+});
+$("wheelForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("wheelGo").disabled) return;
+  voice.unlock(); // we're inside the tap, so she may speak when the chart is ready
+  const attempt = ++readingChart;
+  $("wheelGo").disabled = true;
+  $("wheelNote").textContent = "Reading your chart… this takes a few seconds.";
+  try {
+    const found = await readChart(shots.filter(Boolean).flatMap((s) => s.images));
+    if (attempt !== readingChart) return;
+    chart = found;
+    $("wheelBtn").textContent = "🔮 Wheel loaded ✓";
+    $("wheelDialog").close();
+    if (inCall) sendUserMessage(CHART_MESSAGE);
+    else startCall({ showChart: true });
+  } catch (err) {
+    if (attempt !== readingChart) return;
+    $("wheelNote").textContent = err.message;
+    $("wheelGo").disabled = false;
+  }
+});
+$("wheelCancel").addEventListener("click", () => $("wheelDialog").close());
+$("wheelForget").addEventListener("click", () => {
+  chart = null;
+  shots.fill(null);
+  $("wheelBtn").textContent = "🔮 Read my wheel";
+  $("wheelDialog").close();
+});
+$("wheelDialog").addEventListener("close", () => {
+  readingChart++; // closing it cancels a reading in progress
+  if (inCall && state === "idle" && micOn && canHear()) startListening();
+});
 
 function openTyping(open) {
   const form = $("typeForm");
