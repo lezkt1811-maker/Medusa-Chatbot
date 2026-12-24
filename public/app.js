@@ -488,7 +488,7 @@ async function startCall() {
   replyDone = true;
   spokenSoFar = "";
   capYou.textContent = "";
-  setState("speaking");
+  setState("thinking"); // she starts "speaking" when her voice is actually heard
   GREETING.match(/[^.!?]+[.!?]+/g).forEach(speak);
   if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
 }
