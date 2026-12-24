@@ -233,11 +233,20 @@ export class Voice {
     cb.onstart?.();
     const ms = 600 + text.length * 55;
     const t0 = performance.now();
-    const tick = setInterval(() => cb.onprogress?.(Math.min(1, (performance.now() - t0) / ms)), 100);
+    const tick = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      cb.onprogress?.(Math.min(1, (t * 1000) / ms));
+      // she mouths the words silently
+      cb.onlevel?.(0.75 * Math.abs(Math.sin(t * 11)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 3.7 + 1))), {
+        wide: 0.5 + 0.5 * Math.sin(t * 5.3),
+        round: Math.max(0, Math.sin(t * 3.1)),
+      });
+    }, 50);
     const t = setTimeout(() => {
       clearInterval(tick);
       this.timers.delete(tick);
       this.timers.delete(t);
+      cb.onlevel?.(0);
       cb.onend?.();
     }, ms);
     this.timers.add(t).add(tick);

@@ -370,12 +370,7 @@ export class Medusa {
     if (performance.now() - this.levelAt < 200) {
       jaw = this.level; // the actual sound of her voice
       shape = this.shape;
-    } else if (this.state === "speaking") {
-      // captions only, no sound: talk-like movement
-      const beat = Math.abs(Math.sin(t * 11)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 3.7 + 1)));
-      jaw = Math.min(1, beat * 0.75 + this.energy * 0.3);
-      shape = { wide: 0.5 + 0.5 * Math.sin(t * 5.3), round: Math.max(0, Math.sin(t * 3.1)) };
-    }
+    } // no sound, no movement: her lips never run ahead of her voice
     jaw = Math.max(jaw, this.tongueExt * 0.35); // part the lips for the tongue
     // lips open fast and close almost as fast, so separate syllables stay separate
     this.mouth = lerp(this.mouth, jaw, Math.min(1, dt * (jaw > this.mouth ? 38 : 26)));
