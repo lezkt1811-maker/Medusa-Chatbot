@@ -7,7 +7,7 @@
 // captions instead of speaking.
 //
 // speak(sentence, { onstart, onend, onlevel }) queues one sentence; sentences play in order.
-// onlevel(0..1) reports loudness about 60×/s so her lips follow the actual sound.
+// onlevel(0..1, { wide, round }) reports mouth shapes about 60×/s so her lips follow the sound.
 
 const CLOUD_KEY_STORE = "medusa.groqKey";
 const CLOUD_VOICE_STORE = "medusa.groqVoice";
@@ -159,6 +159,7 @@ export class Voice {
       if (!this.analyser) {
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 1024;
+        this.analyser.smoothingTimeConstant = 0.3; // react to each syllable
         this.analyser.connect(this.ctx.destination);
         this.levelBuf = new Uint8Array(this.analyser.fftSize);
       }
@@ -323,17 +324,54 @@ export class Voice {
     this.trackLevel(item);
   }
 
+  /**
+   * Reads mouth shapes from the sound itself, about 60 times a second:
+   *  level  how open the jaw is (loudness, measured against her own recent peak)
+   *  wide   lips stretched, as in "ee" or "s"  ·  round  lips drawn in, as in "oo" or "w"
+   */
   trackLevel(item) {
+    const freq = new Uint8Array(this.analyser.frequencyBinCount);
+    const hz = this.ctx.sampleRate / this.analyser.fftSize;
+    const band = (lo, hi) => {
+      let sum = 0;
+      const a = Math.floor(lo / hz);
+      const b = Math.max(a + 1, Math.min(freq.length, Math.ceil(hi / hz)));
+      for (let i = a; i < b; i++) sum += freq[i];
+      return sum / (b - a);
+    };
+    this.tone ??= -60;
+    this.toneDev ??= 40;
+    const clamp = (x) => Math.min(1, Math.max(0, x));
     const tick = () => {
       if (this.playing !== item) return;
       this.analyser.getByteTimeDomainData(this.levelBuf);
+      this.analyser.getByteFrequencyData(freq);
       let sum = 0;
       for (let i = 0; i < this.levelBuf.length; i++) {
         const v = (this.levelBuf[i] - 128) / 128;
         sum += v * v;
       }
       const rms = Math.sqrt(sum / this.levelBuf.length);
-      item.cb.onlevel?.(Math.min(1, rms * 4.5));
+      this.peak = Math.max(rms, (this.peak || 0.1) * 0.997, 0.03);
+      const loud = clamp((rms / this.peak - 0.06) / 0.8);
+
+      const low = band(200, 550); // the hum under every vowel
+      const mid = band(650, 1300); // strong when the jaw is wide open ("ah")
+      const front = band(1900, 3400); // strong when the lips are spread ("ee")
+      const hiss = band(4500, 8500); // "s", "sh", "f"
+      // Every voice has its own brightness, so vowels are judged against her running average.
+      const tone = front - mid;
+      if (loud > 0.25) {
+        this.tone += (tone - this.tone) * 0.012;
+        this.toneDev += (Math.abs(tone - this.tone) - this.toneDev) * 0.012;
+      }
+      const lean = (tone - this.tone) / Math.max(15, this.toneDev);
+      const wide = clamp((lean - 0.2) / 1.1);
+      const round = clamp((-lean - 0.1) / 0.8) * clamp((low - mid) / 40);
+      const ah = clamp((mid - low + 55) / 65);
+      const consonant = clamp((hiss - low) / 30);
+      const level = Math.pow(loud, 0.7) * (0.5 + 0.5 * ah) * (1 - 0.5 * consonant);
+      item.cb.onlevel?.(clamp(level), { wide: Math.max(wide, consonant * 0.7), round });
       this.levelRaf = requestAnimationFrame(tick);
     };
     tick();

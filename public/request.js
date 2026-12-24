@@ -60,4 +60,4 @@ export function buildParams(messages, model = DEFAULT_MODEL) {
   };
 }
 
-export const REFUSAL_LINE = " No. Even a Gorgon chooses which words to let out. Ask me something else.";
+export const REFUSAL_LINE = " Nope! Little Susan just covered my mouth with her tail. Ask me something else?";

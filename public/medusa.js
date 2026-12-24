@@ -10,18 +10,22 @@ const IMAGE_URL = "medusa.jpg";
 const F = {
   w: 736,
   h: 1104,
-  focus: { x: 369, y: 400 }, // keep this point near the middle of the frame
-  minView: 700, // never crop tighter than this many image pixels of height
+  focus: { x: 369, y: 400 }, // kept in the middle of the screen, left to right
+  face: { top: 195, bottom: 566 }, // forehead to just under the chin: no text is ever placed here
   pivotY: 900, // her head sways around this point (the chest)
   scale: 1, // feature size compared with the original tuning (sizes glows, blinks, etc.)
   eyes: [
     { x: 308, y: 341, w: 64, h: 28 },
     { x: 430, y: 340, w: 64, h: 28 },
   ],
+  irises: [
+    { x: 304, y: 344 },
+    { x: 433, y: 344 },
+  ],
   thirdEye: { x: 369, y: 262, r: 40 },
-  // lip: the line between her lips; top/bottom: area the jaw movement stretches;
-  // open: how far the lips part; flat: how much of the mouth opens fully
-  mouth: { x: 369, lip: 476, top: 448, bottom: 560, halfW: 50, open: 15, flat: 0 },
+  // lip: the line between her lips; chin: her jawline; top/bottom: the area that moves;
+  // reach: how far to each side; halfW: half the width of her lips; open: how far they part
+  mouth: { x: 369, lip: 476, top: 436, chin: 552, bottom: 640, halfW: 46, reach: 96, open: 27 },
   lidTint: null, // e.g. "rgba(120,88,52,A)" to tint closed lids (A = opacity)
   // Ripple the serpents in her hair, keeping this face area perfectly still.
   hairWave: { face: { x: 374, y: 392, rx: 142, ry: 178 } },
@@ -31,12 +35,13 @@ const F = {
 };
 
 const MOTION = {
-  idle: { wave: 2.2, speed: 1.3, glow: 0.22, third: 0.25 },
-  listening: { wave: 1.6, speed: 1.0, glow: 0.3, third: 0.2 },
-  thinking: { wave: 5.5, speed: 2.6, glow: 0.45, third: 0.85 },
-  speaking: { wave: 3.0, speed: 1.7, glow: 0.32, third: 0.45 },
+  idle: { wave: 2.2, speed: 1.3, glow: 0.62, third: 0.25 },
+  listening: { wave: 1.6, speed: 1.0, glow: 0.72, third: 0.2 },
+  thinking: { wave: 5.5, speed: 2.6, glow: 1, third: 0.85 },
+  speaking: { wave: 3.0, speed: 1.7, glow: 0.8, third: 0.45 },
 };
 
+const REST = { wide: 0, round: 0 };
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (e0, e1, x) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -56,6 +61,9 @@ export class Medusa {
     this.state = "idle";
     this.m = { ...MOTION.idle };
     this.mouth = 0;
+    this.wide = 0; // lips stretched sideways, as in "ee"
+    this.round = 0; // lips drawn in, as in "oo"
+    this.shape = REST;
     this.energy = 0;
     this.level = 0;
     this.levelAt = -Infinity; // no live audio yet
@@ -70,7 +78,7 @@ export class Medusa {
     this.canvas = document.createElement("canvas");
     this.canvas.className = "medusa-canvas";
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", "Medusa: a beautiful woman with teal skin, glowing amber eyes, a golden third eye and living serpents for hair");
+    this.canvas.setAttribute("aria-label", "Medusa: a beautiful woman with teal skin, glowing emerald eyes, a golden third eye and living serpents for hair");
     container.appendChild(this.canvas);
     this.ctx = this.canvas.getContext("2d");
 
@@ -91,8 +99,9 @@ export class Medusa {
   setState(state) {
     if (MOTION[state]) this.state = state;
   }
-  /** Loudness of her voice right now (0..1), when real audio is playing. */
-  setLevel(level) {
+  /** How open her mouth should be right now (0..1) and its shape, from the sound of her voice. */
+  setLevel(level, shape = REST) {
+    this.shape = shape;
     this.level = Number.isFinite(level) ? level : 0;
     this.levelAt = performance.now();
   }
@@ -103,6 +112,7 @@ export class Medusa {
   // ---------- one-time preparation ----------
   prepare() {
     const { w, h } = F;
+    this.img = this.lightEyes(this.img);
 
     // Soft blurred backdrop for the empty space on wide screens.
     this.backdrop = makeCanvas(184, 276);
@@ -149,11 +159,34 @@ export class Medusa {
     this.prepareMouthAndLids();
   }
 
-  prepareMouthAndLids() {
-    // Mouth warp region sizes
-    this.jawH = F.mouth.bottom - F.mouth.lip;
-    this.upperH = F.mouth.lip - F.mouth.top;
+  /** Turns her painted amber irises a luminous emerald (the slit pupils stay dark). */
+  lightEyes(img) {
+    const c = makeCanvas(F.w, F.h);
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    for (const e of F.irises) {
+      const x0 = e.x - 34;
+      const y0 = e.y - 20;
+      const d = g.getImageData(x0, y0, 68, 40);
+      for (let i = 0; i < d.data.length; i += 4) {
+        const [R, G, B] = [d.data[i], d.data[i + 1], d.data[i + 2]];
+        const px = (i / 4) % 68;
+        const py = Math.floor(i / 4 / 68);
+        const edge = smooth(1, 0.75, Math.hypot((px - 34) / 34, (py - 20) / 20));
+        const warm = smooth(25, 80, R - B) * edge; // only the glowing amber, not the skin
+        if (!warm) continue;
+        const L = Math.min(1, (0.55 * R + 0.45 * G) / 190);
+        const hot = smooth(0.75, 1, L);
+        d.data[i] = lerp(R, 255 * (0.06 * L + 0.5 * hot), warm);
+        d.data[i + 1] = lerp(G, 255 * Math.min(1, L * 1.12), warm);
+        d.data[i + 2] = lerp(B, 255 * (0.24 * L + 0.32 * hot), warm);
+      }
+      g.putImageData(d, x0, y0);
+    }
+    return c;
+  }
 
+  prepareMouthAndLids() {
     // Eyelids: skin from above each eye gets stretched down over it.
     const lw = Math.round(F.eyes[0].w + 20 * F.scale);
     const lh = Math.round(60 * F.scale);
@@ -198,19 +231,42 @@ export class Medusa {
     this.canvas.height = Math.round(this.ch * dpr);
     this.dpr = dpr;
 
-    // Fill the frame like a video call, but never crop tighter than ~700px of the
-    // painting's height, so her whole face and third eye stay in view.
-    const cover = Math.max(this.cw / F.w, this.ch / F.h);
-    const contain = Math.min(this.cw / F.w, this.ch / F.h);
-    this.s = Math.max(contain, Math.min(cover, this.ch / F.minView));
-    const iw = F.w * this.s;
-    const ih = F.h * this.s;
-    let ox = this.cw / 2 - F.focus.x * this.s;
-    let oy = this.ch * 0.46 - F.focus.y * this.s;
-    ox = iw >= this.cw ? Math.min(0, Math.max(this.cw - iw, ox)) : (this.cw - iw) / 2;
-    oy = ih >= this.ch ? Math.min(0, Math.max(this.ch - ih, oy)) : Math.min(0, oy);
-    this.ox = ox;
-    this.oy = oy;
+    // Fill the whole screen, but only as large as keeps her forehead below the top bar and her
+    // chin above the words. The page puts all text below --chin, so it's never over her face.
+    const face = F.face;
+    const words = Math.min(330, Math.max(190, this.ch * 0.34)); // room kept for captions + buttons
+    const cover = Math.max(this.cw / F.w, this.ch / F.h) * 1.04; // a little extra hides the sway
+    const fits = (this.ch - words - 50) / (face.bottom - face.top);
+    this.s = Math.min(cover, fits);
+    const s = this.s;
+    const iw = F.w * s;
+    const ih = F.h * s;
+    const ox = this.cw / 2 - F.focus.x * s;
+    this.ox = iw >= this.cw ? Math.min(0, Math.max(this.cw - iw, ox)) : (this.cw - iw) / 2;
+    const chinAt = Math.min(this.ch - words, Math.max(50 + (face.bottom - face.top) * s, this.ch * 0.54));
+    const oy = chinAt - face.bottom * s;
+    this.oy = Math.min(0, ih >= this.ch ? Math.max(this.ch - ih, oy) : oy);
+    this.container.parentElement?.style.setProperty("--chin", `${Math.round(this.oy + face.bottom * s)}px`);
+
+    // Where the painting is narrower than the screen, melt its sides into the backdrop.
+    this.sides = null;
+    if (iw < this.cw - 1 && this.backdrop) {
+      const c = (this.sides = makeCanvas(Math.round(this.cw), Math.round(this.ch)));
+      const g = c.getContext("2d");
+      const at = (x) => Math.min(1, Math.max(0, x / this.cw));
+      const fade = iw * 0.16;
+      const grad = g.createLinearGradient(0, 0, this.cw, 0);
+      grad.addColorStop(0, "#000");
+      grad.addColorStop(at(this.ox + 8), "#000");
+      grad.addColorStop(at(this.ox + fade), "transparent");
+      grad.addColorStop(at(this.ox + iw - fade), "transparent");
+      grad.addColorStop(at(this.ox + iw - 8), "#000");
+      grad.addColorStop(1, "#000");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = "source-in";
+      g.drawImage(this.backdrop, 0, 0, c.width, c.height);
+    }
   }
 
   newEmber(anywhere = false) {
@@ -277,6 +333,8 @@ export class Medusa {
 
     ctx.restore();
 
+    if (this.sides) ctx.drawImage(this.sides, 0, 0, this.cw, this.ch);
+
     // 6. floating embers
     this.drawEmbers(ctx, dt);
 
@@ -305,90 +363,118 @@ export class Medusa {
 
   drawMouth(ctx, t, dt) {
     this.energy = Math.max(0, this.energy - dt * 3.2);
-    let target = 0;
-    let rate = 16;
-    const live = performance.now() - this.levelAt < 200;
-    if (live) {
-      // follow the loudness of her actual voice
-      target = Math.min(1, this.level * 1.15);
-      rate = 24;
+    let jaw = 0;
+    let shape = REST;
+    if (performance.now() - this.levelAt < 200) {
+      jaw = this.level; // the actual sound of her voice
+      shape = this.shape;
     } else if (this.state === "speaking") {
-      const wobble = 0.3 + 0.35 * Math.abs(Math.sin(t * 12.5)) * Math.abs(Math.sin(t * 4.3 + 1));
-      target = Math.min(1, wobble * 0.75 + this.energy * 0.55);
+      // captions only, no sound: talk-like movement
+      const beat = Math.abs(Math.sin(t * 11)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 3.7 + 1)));
+      jaw = Math.min(1, beat * 0.75 + this.energy * 0.3);
+      shape = { wide: 0.5 + 0.5 * Math.sin(t * 5.3), round: Math.max(0, Math.sin(t * 3.1)) };
     }
-    target = Math.max(target, this.tongueExt * 0.45); // part the lips for the tongue
-    this.mouth = lerp(this.mouth, target, Math.min(1, dt * rate));
-    if (!Number.isFinite(this.mouth)) this.mouth = 0;
-    const m = this.mouth;
-    if (m < 0.02) return;
+    jaw = Math.max(jaw, this.tongueExt * 0.35); // part the lips for the tongue
+    // lips open fast and close almost as fast, so separate syllables stay separate
+    this.mouth = lerp(this.mouth, jaw, Math.min(1, dt * (jaw > this.mouth ? 38 : 26)));
+    this.wide = lerp(this.wide, shape.wide * Math.min(1, jaw * 3), Math.min(1, dt * 18));
+    this.round = lerp(this.round, shape.round * Math.min(1, jaw * 3), Math.min(1, dt * 18));
+    if (this.mouth < 0.015 && this.wide < 0.02 && this.round < 0.02) return;
 
     const mo = F.mouth;
-    const open = m * mo.open; // pixels in painting space, at the centre of the mouth
-    const col = 1;
-    const x0 = mo.x - mo.halfW;
-    const x1 = mo.x + mo.halfW;
-    const offAt = (x) => {
-      const a = Math.abs((x - mo.x) / mo.halfW);
-      if (a >= 1) return 0;
-      const u = Math.max(0, (a - (mo.flat || 0)) / (1 - (mo.flat || 0)));
-      return open * Math.pow(Math.cos((u * Math.PI) / 2), 1.6);
+    const open = this.mouth * mo.open * (1 - this.wide * 0.25);
+    const drop = open * 0.5; // how far the chin comes down
+    // "ee" stretches the lips sideways, "oo" draws them in: for each column on screen, find
+    // which column of the painting belongs there
+    const k = this.round * 0.36 - this.wide * 0.18;
+    const from = (d) => (Math.abs(d) < 66 ? d * (1 + k * (1 - (d / 66) ** 2)) : d); // never as far as her jawline
+    const offAt = (d) => {
+      const a = Math.abs(from(d)) / mo.halfW;
+      return a >= 1 ? 0 : open * Math.pow(Math.cos((a * Math.PI) / 2), 0.9);
     };
+    const dropAt = (d) => drop * Math.cos((Math.min(1, Math.abs(d) / mo.reach) * Math.PI) / 2) ** 2;
+    const up = 0.24; // share of the opening taken by the upper lip
 
-    // dark inside of the mouth: a lens shape that tapers to the corners
+    let half = 0;
+    while (half < mo.reach && Math.abs(from(half)) < mo.halfW) half++;
+
     ctx.save();
-    ctx.beginPath();
-    for (let x = x0; x <= x1; x += col) ctx.lineTo(x, mo.lip - offAt(x) * 0.3);
-    for (let x = x1; x >= x0; x -= col) ctx.lineTo(x, mo.lip + offAt(x));
-    ctx.closePath();
-    const grad = ctx.createLinearGradient(0, mo.lip - open * 0.3, 0, mo.lip + open);
-    const [innerTop, innerBottom] = mo.inner || ["#0e0106", "#38081a"]; // e.g. a rosy tongue root
-    grad.addColorStop(0, innerTop);
-    grad.addColorStop(1, innerBottom);
+    // dark inside of the mouth
+    const inside = new Path2D();
+    for (let d = -half; d <= half; d++) inside.lineTo(mo.x + d, mo.lip - offAt(d) * up - 0.6);
+    for (let d = half; d >= -half; d--) inside.lineTo(mo.x + d, mo.lip + offAt(d) + 0.6);
+    inside.closePath();
+    const grad = ctx.createLinearGradient(0, mo.lip - open * up, 0, mo.lip + open);
+    grad.addColorStop(0, "#0e0106");
+    grad.addColorStop(1, "#3d0a1e");
     ctx.fillStyle = grad;
-    ctx.fill();
+    ctx.fill(inside);
+    ctx.clip(inside);
 
-    // a soft row of upper teeth, peeking out once the mouth is open enough
-    if (mo.teeth !== false && open > 4) {
+    if (open > 9) {
+      // her tongue resting behind the lower lip
+      ctx.fillStyle = `rgba(150,44,70,${Math.min(0.75, (open - 9) / 12).toFixed(2)})`;
       ctx.beginPath();
-      const span = mo.halfW * 0.62;
-      for (let x = mo.x - span; x <= mo.x + span; x += col) ctx.lineTo(x, mo.lip - offAt(x) * 0.3 - 0.5);
-      for (let x = mo.x + span; x >= mo.x - span; x -= col) ctx.lineTo(x, mo.lip - offAt(x) * 0.3 + offAt(x) * 0.32);
+      ctx.ellipse(mo.x, mo.lip + open * 1.08, half * 0.55, open * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (open > 3) {
+      // upper teeth, following the curve of the upper lip
+      const span = half * 0.7;
+      const a = Math.min(0.8, (open - 3) / 8);
+      const h = Math.min(7, open * 0.42);
+      ctx.beginPath();
+      for (let d = -span; d <= span; d++) ctx.lineTo(mo.x + d, mo.lip - offAt(d) * up - 1);
+      for (let d = span; d >= -span; d--) ctx.lineTo(mo.x + d, mo.lip - offAt(d) * up + h * (1 - (d / span) ** 4));
       ctx.closePath();
       const tg = ctx.createLinearGradient(mo.x - span, 0, mo.x + span, 0);
-      const a = Math.min(0.55, (open - 4) / 8);
-      tg.addColorStop(0, "rgba(200,185,200,0)");
-      tg.addColorStop(0.25, `rgba(214,200,212,${a.toFixed(2)})`);
-      tg.addColorStop(0.75, `rgba(214,200,212,${a.toFixed(2)})`);
-      tg.addColorStop(1, "rgba(200,185,200,0)");
+      tg.addColorStop(0, "rgba(150,140,165,0)");
+      tg.addColorStop(0.3, `rgba(205,198,212,${a.toFixed(2)})`);
+      tg.addColorStop(0.7, `rgba(205,198,212,${a.toFixed(2)})`);
+      tg.addColorStop(1, "rgba(150,140,165,0)");
       ctx.fillStyle = tg;
       ctx.fill();
-
-      // two little fangs at the sides of the upper teeth
-      const fangLen = Math.min(9, open * 0.62);
+      // two little fangs
+      const len = Math.min(12, open * 0.7);
       for (const side of [-1, 1]) {
-        const fx = mo.x + side * 17;
-        const fy = mo.lip - offAt(fx) * 0.3 - 0.5;
-        const fg = ctx.createLinearGradient(0, fy, 0, fy + fangLen);
-        fg.addColorStop(0, "rgba(240,232,238,0.95)");
-        fg.addColorStop(1, "rgba(205,192,200,0.95)");
-        ctx.fillStyle = fg;
+        const d = side * span * 0.52;
+        const fx = mo.x + d;
+        const fy = mo.lip - offAt(d) * up - 1;
+        ctx.fillStyle = `rgba(236,228,236,${Math.min(0.95, a + 0.2).toFixed(2)})`;
         ctx.beginPath();
-        ctx.moveTo(fx - 2.6, fy);
-        ctx.quadraticCurveTo(fx - 1.2, fy + fangLen * 0.6, fx + side * 0.6, fy + fangLen);
-        ctx.quadraticCurveTo(fx + 1.6, fy + fangLen * 0.5, fx + 2.6, fy);
+        ctx.moveTo(fx - 2.8, fy);
+        ctx.quadraticCurveTo(fx - 1.3, fy + len * 0.6, fx + side * 0.6, fy + len);
+        ctx.quadraticCurveTo(fx + 1.7, fy + len * 0.5, fx + 2.8, fy);
         ctx.closePath();
         ctx.fill();
       }
     }
     ctx.restore();
 
-    // warp the lips column by column: the lower lip and chin stretch down,
-    // the upper lip lifts slightly; the chin's bottom edge and the corners stay put
-    for (let x = x0; x < x1; x += col) {
-      const off = offAt(x + col / 2);
-      if (off < 0.05) continue;
-      ctx.drawImage(this.src, x, mo.lip, col, this.jawH, x, mo.lip + off, col, this.jawH - off);
-      ctx.drawImage(this.src, x, mo.top, col, this.upperH, x, mo.top, col, this.upperH - off * 0.3);
+    // The lips, chin and throat, moved in small tiles. The lower lip and chin come down together
+    // like a real jaw and the throat takes up the difference. The sideways stretch is strongest at
+    // the lips and fades out towards the nose and chin, so there's never a visible edge.
+    const col = 2;
+    const lips = (y) => (y < mo.lip ? smooth(mo.top, mo.lip - 10, y) : 1 - smooth(mo.lip + 22, mo.chin, y));
+    for (let d = -mo.reach; d < mo.reach; d += col) {
+      const mid = d + col / 2;
+      const off = offAt(mid);
+      const chin = dropAt(mid);
+      const shift = from(mid) - mid;
+      const x = mo.x + d;
+      const w = col + 0.6;
+      const rows = Math.abs(shift) > 0.3 ? 6 : 200; // tile height; plain columns where nothing shifts
+      const upK = 1 - (off * up) / (mo.lip - mo.top);
+      for (let y = mo.top; y < mo.lip; y += rows) {
+        const h = Math.min(rows, mo.lip - y);
+        ctx.drawImage(this.src, x + (rows > 6 ? 0 : shift * lips(y + h / 2)), y, col, h, x, mo.top + (y - mo.top) * upK, w, h * upK + (y + h < mo.lip ? 0.5 : 0));
+      }
+      const lowK = (mo.chin + chin - mo.lip - off) / (mo.chin - mo.lip);
+      for (let y = mo.lip; y < mo.chin; y += rows) {
+        const h = Math.min(rows, mo.chin - y);
+        ctx.drawImage(this.src, x + (rows > 6 ? 0 : shift * lips(y + h / 2)), y, col, h, x, mo.lip + off + (y - mo.lip) * lowK, w, h * lowK + 0.5);
+      }
+      if (chin > 0.1) ctx.drawImage(this.src, x, mo.chin, col, mo.bottom - mo.chin, x, mo.chin + chin, w, mo.bottom - mo.chin - chin);
     }
   }
 
@@ -430,10 +516,11 @@ export class Medusa {
 
   /** A thick, glossy, split serpent tongue that slithers out while she talks. */
   drawTongue(ctx, t, ts) {
-    const DUR = 950;
-    if (!this.tongueStart && this.state === "speaking" && ts > this.nextTongue) {
+    const DUR = 700;
+    const quiet = this.mouth < 0.12; // only in the gaps between words, so it never hides them
+    if (!this.tongueStart && this.state === "speaking" && quiet && ts > this.nextTongue) {
       this.tongueStart = ts;
-      this.nextTongue = ts + 1800 + Math.random() * 2600;
+      this.nextTongue = ts + 6000 + Math.random() * 6000;
     }
     if (!this.tongueStart) return;
     const p = (ts - this.tongueStart) / DUR;
@@ -448,7 +535,7 @@ export class Medusa {
     if (ext < 0.03) return;
 
     const mo = F.mouth;
-    const by = mo.lip + this.mouth * 15 * 0.3;
+    const by = mo.lip + this.mouth * mo.open * 0.3;
     const L = 66 * ext; // full length in painting pixels
     const splitAt = 0.42; // where the tongue divides into two lobes
     const sway = Math.sin(t * 7) * 2.5 * ext; // slow slither of the whole tongue
@@ -506,13 +593,13 @@ export class Medusa {
 
     ctx.save();
     // Everything below the upper lip's edge: the tongue's root is hidden inside her mouth.
-    const open = this.mouth * 15;
+    const open = this.mouth * mo.open;
     const clip = new Path2D();
     clip.moveTo(mo.x - 200, mo.lip + 400);
     clip.lineTo(mo.x - 200, mo.lip);
     for (let x = mo.x - mo.halfW; x <= mo.x + mo.halfW; x += 2) {
       const u = (x - mo.x) / mo.halfW;
-      clip.lineTo(x, mo.lip - open * 0.3 * Math.pow(Math.cos((u * Math.PI) / 2), 1.6) + 0.5);
+      clip.lineTo(x, mo.lip - open * 0.24 * Math.pow(Math.cos((u * Math.PI) / 2), 0.9) + 0.5);
     }
     clip.lineTo(mo.x + 200, mo.lip);
     clip.lineTo(mo.x + 200, mo.lip + 400);
@@ -643,16 +730,26 @@ export class Medusa {
   drawGlow(ctx, t) {
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    const pulse = 0.85 + 0.15 * Math.sin(t * 2.2) + this.energy * 0.15;
-    const g = this.m.glow * pulse * (1 - (this.blinkK || 0) * 0.95);
-    for (const e of F.eyes) {
-      const gr = 46 * F.scale;
-      const r = ctx.createRadialGradient(e.x, e.y, 1, e.x, e.y, gr);
-      r.addColorStop(0, `rgba(255,190,60,${g.toFixed(3)})`);
-      r.addColorStop(0.5, `rgba(255,120,20,${(g * 0.35).toFixed(3)})`);
-      r.addColorStop(1, "rgba(255,120,20,0)");
-      ctx.fillStyle = r;
-      ctx.fillRect(e.x - gr, e.y - gr, gr * 2, gr * 2);
+    // emerald light: a bright core, a halo, and a wide spill over her brow and cheeks
+    const pulse = 0.88 + 0.12 * Math.sin(t * 2.2) + this.mouth * 0.22;
+    const g = this.m.glow * pulse * (1 - (this.blinkK || 0) * 0.9);
+    for (const e of F.irises) {
+      for (const [radius, tall, rgb, a] of [
+        [15, 0.9, "150,255,170", 0.55],
+        [44, 0.7, "30,255,95", 0.5],
+        [105, 1, "10,190,70", 0.26],
+      ]) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.scale(1, tall);
+        const r = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+        r.addColorStop(0, `rgba(${rgb},${Math.min(1, g * a).toFixed(3)})`);
+        r.addColorStop(0.4, `rgba(${rgb},${Math.min(1, g * a * 0.42).toFixed(3)})`);
+        r.addColorStop(1, `rgba(${rgb},0)`);
+        ctx.fillStyle = r;
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+        ctx.restore();
+      }
     }
     const te = F.thirdEye;
     const tg = this.m.third * (0.8 + 0.2 * Math.sin(t * 3.1));

@@ -10,7 +10,7 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
-const GREETING = "You looked me in the eye and you're still breathing. Good. Tell me your birthday, and I'll tell you where the Sun really was.";
+const GREETING = "Oh! Hi! You looked right at me and you didn't turn to stone, I love that for us. When's your birthday? The snakes have a bet going.";
 
 const STATUS_TEXT = {
   idle: "Mic muted · tap the mic or type",
@@ -96,7 +96,7 @@ function speak(sentence) {
       setState("speaking");
       medusa.pulseMouth(1);
     },
-    onlevel: (level) => medusa.setLevel(level),
+    onlevel: (level, shape) => medusa.setLevel(level, shape),
     onend: () => {
       if (done) return;
       done = true;
@@ -478,7 +478,7 @@ function endCall() {
   toggleCamera(false);
   openTyping(false);
   capYou.textContent = "";
-  capHer.textContent = "Call ended. The serpents are sulking.";
+  capHer.textContent = "Call ended. The snakes are waving. All of them.";
   setState("idle");
   statusEl.textContent = "Tap “Call Medusa” to begin";
 }
@@ -610,8 +610,8 @@ $("previewVoice").addEventListener("click", () => {
     return;
   }
   voice.cancel();
-  voice.speak("They called me a monster. I call it excellent boundaries.", {
-    onlevel: (l) => medusa.setLevel(l),
+  voice.speak("They called me a monster. Rude! I was just having a really big hair day.", {
+    onlevel: (level, shape) => medusa.setLevel(level, shape),
   });
 });
 

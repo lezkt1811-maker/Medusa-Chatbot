@@ -51,7 +51,7 @@ export default {
     if (!ORIGINS.includes(origin)) return json({ error: "Medusa only answers on her own pages." }, 403);
     if (env.LIMITER) {
       const { success } = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") || "anon" });
-      if (!success) return json({ error: "Slow down, little star. Give me a minute." }, 429);
+      if (!success) return json({ error: "Ooh, you're fast! Give me one minute, the snakes are dizzy." }, 429);
     }
 
     try {
@@ -61,7 +61,7 @@ export default {
       return json({ error: "Not found" }, 404);
     } catch (err) {
       console.error(pathname, err?.message);
-      return json({ error: "The stars went dark. Try again in a moment." }, 502);
+      return json({ error: "Oops, a snake sat on the stars. Try again in a moment." }, 502);
     }
   },
 };
@@ -128,7 +128,7 @@ async function askGemini(env, model, thinkingLevel, system, turns, frame, onText
     const text = (c?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
     if (text) await onText(text);
     if (d.promptFeedback?.blockReason || c?.finishReason === "SAFETY") {
-      await onText(" No. Even a Gorgon chooses which words to let out. Ask me something else.");
+      await onText(" Nope! Little Susan just covered my mouth with her tail. Ask me something else?");
     }
   });
 }
