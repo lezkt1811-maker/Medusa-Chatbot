@@ -1,16 +1,21 @@
-// Talks to Claude in one of two ways:
-//  - "server": the Node server (npm start) holds the API key and streams replies over SSE.
-//  - "browser": static hosting such as GitHub Pages. The caller pastes their own Anthropic
-//    API key; it is kept only in this browser and sent only to api.anthropic.com.
+// Medusa's brain, in one of two ways:
+//  - "server": the free Cloudflare Worker in config.js (or the local Node server) holds the keys
+//    and streams replies over SSE. Visitors need nothing.
+//  - "browser": the Worker can't be reached, so the caller uses their own free Groq key (or
+//    Anthropic key). Keys are kept only in this browser and sent only to those services.
 import { buildMessages, buildParams, REFUSAL_LINE } from "./request.js";
 import { MEDUSA_SYSTEM_PROMPT } from "./prompt.js";
 import { getCloudKey } from "./voice.js";
+import { BRAIN_URL } from "./config.js";
 
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm";
 const KEY_STORE = "medusa.anthropicKey";
 
 let mode = null;
 let info = {};
+let base = ""; // where the server lives: "" is this same site
+/** Full address of one of the server's functions, e.g. "api/tts". */
+export const serverUrl = (path) => base + path;
 /** What the server (if any) offers, e.g. { tts: true } when it has an ElevenLabs key. */
 export const serverInfo = () => info;
 let memoryKey = ""; // used when localStorage is unavailable (private mode, etc.)
@@ -18,15 +23,20 @@ let sdkPromise = null;
 
 export async function detectMode() {
   if (mode) return mode;
-  try {
-    const res = await fetch("api/health", { cache: "no-store" });
-    const data = res.ok ? await res.json() : null;
-    if (data?.ok) {
-      info = data;
-      return (mode = "server");
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  for (const b of local ? ["", BRAIN_URL] : [BRAIN_URL]) {
+    if (!b && !local) continue;
+    try {
+      const res = await fetch(`${b}api/health`, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+      const data = res.ok ? await res.json() : null;
+      if (data?.ok) {
+        info = data;
+        base = b;
+        return (mode = "server");
+      }
+    } catch {
+      /* not there: try the next one */
     }
-  } catch {
-    /* no server: static hosting */
   }
   return (mode = "browser");
 }
@@ -71,7 +81,15 @@ const abortError = () => new DOMException("aborted", "AbortError");
 /** Stream Medusa's reply. Calls onText(chunk) for each piece of text. */
 export async function streamReply({ history, snapshot, signal, onText }) {
   await detectMode();
-  if (mode === "server") return viaServer({ history, snapshot, signal, onText });
+  if (mode === "server") {
+    let said = false;
+    try {
+      return await viaServer({ history, snapshot, signal, onText: (t) => ((said = true), onText(t)) });
+    } catch (err) {
+      // Shared free limit used up: carry on with this visitor's own key, if they added one.
+      if (signal?.aborted || said || !(getKey() || getCloudKey())) throw err;
+    }
+  }
   // On static hosting: Claude if the visitor added an Anthropic key, otherwise the free Groq brain.
   if (getKey()) return viaBrowser({ history, snapshot, signal, onText });
   if (getCloudKey()) return viaGroq({ history, signal, onText });
@@ -83,9 +101,9 @@ export async function streamReply({ history, snapshot, signal, onText }) {
 // tries these in order and moves on when one is unavailable or used up for the day.
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_MODELS = [
-  "llama-3.3-70b-versatile",
   "openai/gpt-oss-120b",
-  "meta-llama/llama-4-scout-17b-16e-instruct",
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
   "llama-3.1-8b-instant",
 ];
 const groqSkipUntil = {}; // model -> time before which it isn't retried (rate-limited this visit)
@@ -169,7 +187,7 @@ async function viaGroq({ history, signal, onText }) {
 }
 
 async function viaServer({ history, snapshot, signal, onText }) {
-  const res = await fetch("api/chat", {
+  const res = await fetch(serverUrl("api/chat"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ history, snapshot }),

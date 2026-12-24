@@ -133,8 +133,12 @@ body {
 .chart-link:hover { background: #000c; }
 .disclaimer {
   position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%);
-  padding: 4px 12px; border-radius: 999px; white-space: nowrap;
+  padding: 4px 12px; border-radius: 999px; 
   background: #0009; color: #e8defa; font-size: 12px;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+  width: max-content; max-width: min(92vw, 560px); border-radius: 14px;
 }
 
 /* ---------- controls ---------- */
@@ -205,7 +209,7 @@ body {
 .key-dialog form { padding: 22px; }
 .key-dialog h2 { margin: 0 0 8px; font-size: 20px; }
 .key-dialog p { margin: 0 0 14px; line-height: 1.45; color: #e2d8fa; }
-body:not(.byok) .anthropic-field { display: none; }
+body:not(.byok) .anthropic-field, body.byok .server-field { display: none; }
 .key-dialog select {
   width: 100%; padding: 11px 12px; border-radius: 10px; font-size: 16px;
   border: 1px solid #ffffff2a; background: #0b0720; color: var(--text);
@@ -214,7 +218,7 @@ body:not(.byok) .anthropic-field { display: none; }
 .voice-row select { flex: 1; min-width: 0; }
 .voice-row button { flex: none; padding: 0 14px; border-radius: 10px; border: 0; cursor: pointer; background: #3d2f73; color: var(--text); font-size: 14px; }
 .toggle-row { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 14px; font-size: 13px; color: #e2d8fa; line-height: 1.4; cursor: pointer; }
-.toggle-row input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--neon-pink); }
+.key-dialog .toggle-row input { padding: 0; width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--neon-pink); }
 .key-dialog .field-label { display: block; margin: 4px 0 6px; font-size: 13px; font-weight: 600; }
 .key-dialog .field-label .req { color: var(--neon-pink); font-weight: 400; }
 .key-dialog .field-label .opt { color: var(--muted); font-weight: 400; }

@@ -16,8 +16,9 @@ const MIN_SPEECH_MS = 300; // ignore coughs and clicks
 const PHANTOMS = /^(thank you\.?|thanks for watching!?|you\.?|bye\.?|\.+|thank you very much\.?)$/i;
 
 export class CloudEars {
-  constructor({ getKey, onHearing, onText, onError }) {
+  constructor({ getKey, serverUrl, onHearing, onText, onError }) {
     this.getKey = getKey;
+    this.serverUrl = serverUrl; // () => Medusa's own listening address, used when there's no Groq key
     this.onHearing = onHearing; // (true) when it hears you start talking
     this.onText = onText;
     this.onError = onError;
@@ -156,6 +157,7 @@ export class CloudEars {
   }
 
   async transcribe(blob) {
+    if (!this.getKey()) return this.transcribeOnServer(blob);
     let lastErr;
     for (const model of STT_MODELS) {
       try {
@@ -166,6 +168,19 @@ export class CloudEars {
       }
     }
     throw lastErr;
+  }
+
+  async transcribeOnServer(blob) {
+    const fail = (message, status) => Object.assign(new Error(message), { status });
+    let res;
+    try {
+      res = await fetch(this.serverUrl(), { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob });
+    } catch {
+      throw fail("Couldn't reach Medusa to hear you", 0);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw fail(data.error || `Listening error ${res.status}`, res.status);
+    return (data.text || "").trim();
   }
 
   async transcribeWith(blob, model) {

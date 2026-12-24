@@ -9,19 +9,23 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
 - **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.
 - **Type instead** of talking at any time.
-- **Ophiuchus knowledge.** The 13-sign dates, tropical vs. sidereal vs. astronomical astrology, precession, the Asclepius myth (and how *Medusa's own blood* let him raise the dead), the stars of Ophiuchus, and which constellation the Sun is in today.
+- **True-sky knowledge.** The 13-sign dates and 13-house system from starchart13.com, precession, Medusa's own story, the serpent in women's sacred history, and which constellation the Sun is in today.
 
 - **A smooth, natural voice.** Add a free Groq API key (no credit card) and she answers instantly with Groq's Orpheus voices: Hannah, Autumn or Diana. Without a key she uses Kokoro, a free open-source voice made on your own device (slower; ~90 MB download, once). She never uses the browser's robotic voice, and her lips follow the actual sound.
 
-**Free to run:** on GitHub Pages she thinks with Groq's free open models (Llama and others) using the same free Groq key as her voice. No credit card. If one free model hits its daily limit she switches to the next. Add an optional Anthropic API key and she thinks with **Claude Haiku 5.5** instead.
+**Free to run, and visitors need no key.** A free Cloudflare Worker (`worker/medusa-worker.js`) is her brain and ears. She thinks with Google Gemini's free tier; when that reaches its limit she switches to Cloudflare's own free AI. If the Worker can't be reached, the page falls back to asking the visitor for their own free Groq key.
 
-## Try it on GitHub Pages
+## Try it
 
-**https://lezkt1811-maker.github.io/Medusa-Chatbot/**
+**https://lezkt1811-maker.github.io/Medusa-Chatbot/** (link to this from starchart13.com)
 
-GitHub Pages only hosts static files, so there's no server to keep an API key secret. On Pages, Medusa asks each visitor for **their own free Groq API key** (🔑 button, top right; no credit card), which she uses to think, hear and speak. An Anthropic API key is optional, for Claude instead of the free models. Keys are stored only in that visitor's browser and sent only to `api.groq.com` and `api.anthropic.com`. Use "Forget saved key" to remove it.
+## The Worker
 
-To publish: in the repo go to **Settings → Pages**, set **Source: Deploy from a branch**, **Branch: `main` / `(root)`**, and save. The root `index.html` forwards visitors to the app in `public/`.
+- **Where the Gemini key goes:** Cloudflare dashboard → Workers → `medusa-chatbot` → Settings → Variables and Secrets → Add → type **Secret**, name `GEMINI_API_KEY`. Never put it in this repo. Until it's there she uses Cloudflare's free AI.
+- **Free limits still exist.** There is no session timer, but both free tiers have daily limits shared by all visitors. Gemini's reset at midnight Pacific; Cloudflare's (10,000 "neurons" a day) at midnight UTC.
+- **Staying at $0:** keep billing off in the Google project that holds the key.
+- **Privacy:** Google may review and use free-tier chats, so the page tells visitors not to share private details. Google's terms also require adult users, and don't allow the free tier for visitors in the EEA, UK and Switzerland; the Worker sends those visitors to Cloudflare's AI.
+- **Redeploying:** edits to `worker/` or `public/prompt.js` reach the Worker only when it is redeployed (`npx wrangler deploy`, or connect this repo under the Worker's Settings → Build).
 
 ## Run it locally (or on your own server)
 
@@ -52,7 +56,9 @@ index.html         Redirects GitHub Pages visitors to public/
 server.js          Express server; streams Claude's reply over SSE (/api/chat)
 public/prompt.js   Medusa's persona + the Ophiuchus / 13-sign knowledge base
 public/request.js  Builds the Claude request (shared by the server and the browser)
-public/claude.js   Uses the server if there is one, otherwise calls Claude from the browser
+worker/medusa-worker.js  Her free brain and ears on Cloudflare (Gemini, then Cloudflare AI) · wrangler.jsonc: its settings
+public/config.js   Address of that Worker
+public/claude.js   Uses the Worker or local server if there is one, otherwise the visitor's own key
 public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
 public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, blinking, glowing eyes, rippling serpents)
