@@ -189,6 +189,7 @@ export class CloudEars {
     form.append("file", blob, `speech.${ext}`);
     form.append("model", model);
     form.append("language", "en");
+    form.append("prompt", "Medusa, Ophiuchus, StarChart13, 13-sign astrology, true-sky zodiac.");
     form.append("response_format", "json");
     form.append("temperature", "0");
     let res;

@@ -211,7 +211,7 @@ async function hear(request, env, json) {
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (!bytes.length || bytes.length > 3e6) return json({ error: "Didn't catch that, try again" }, 400);
   try {
-    const r = await env.AI.run(HEARING_MODEL, { audio: toBase64(bytes), language: "en" });
+    const r = await env.AI.run(HEARING_MODEL, { audio: toBase64(bytes), language: "en", initial_prompt: "Medusa, Ophiuchus, StarChart13, 13-sign astrology, true-sky zodiac." });
     return json({ text: (r.text || "").trim() });
   } catch (err) {
     console.error(HEARING_MODEL, err.message);

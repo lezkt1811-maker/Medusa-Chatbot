@@ -112,6 +112,8 @@ body {
 .captions p:empty { display: none; }
 .cap-you { color: #9fe8b6; font-style: italic; font-size: 14px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap-her { color: #fff; }
+.cap-her span { color: #ffffff80; transition: color 0.12s; }
+.cap-her span.said { color: #fff; }
 .captions p { text-shadow: 0 1px 3px #000, 0 0 12px #000; }
 .call.cc-off .captions { display: none; }
 

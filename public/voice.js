@@ -6,8 +6,10 @@
 // If her voice is still downloading, she waits for it. If it can't load at all, she shows
 // captions instead of speaking.
 //
-// speak(sentence, { onstart, onend, onlevel }) queues one sentence; sentences play in order.
+// speak(sentence, { onstart, onend, onlevel, onprogress }) queues one sentence; sentences play in order.
 // onlevel(0..1, { wide, round }) reports mouth shapes about 60×/s so her lips follow the sound.
+
+import { sayable } from "./say.js";
 
 const CLOUD_KEY_STORE = "medusa.groqKey";
 const CLOUD_VOICE_STORE = "medusa.groqVoice";
@@ -170,7 +172,7 @@ export class Voice {
   }
 
   speak(text, cb = {}) {
-    text = text.trim();
+    text = sayable(text.trim()); // says Ophiuchus, 1989 and 13-sign properly
     if (!text) return;
     if (!this.ctx || (this.mode === "kokoro" && this.kokoro.failed)) return this.showOnly(text, cb);
     const engine = this.mode === "kokoro" ? "kokoro" : "cloud";
@@ -195,7 +197,7 @@ export class Voice {
     }
     cancelAnimationFrame(this.levelRaf);
     this.kokoro.cancel();
-    for (const t of this.timers) clearTimeout(t);
+    for (const t of this.timers) clearTimeout(t); // (also stops intervals)
     this.timers.clear();
   }
 
@@ -211,23 +213,34 @@ export class Voice {
       rest = rest.slice(at).trim();
     }
     if (rest) parts.push(rest);
-    parts.forEach((part, i) =>
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    let before = 0;
+    parts.forEach((part, i) => {
+      const from = before / total;
+      const share = part.length / total;
+      before += part.length;
       this.speak(part, {
+        onprogress: (p) => cb.onprogress?.(from + p * share),
         onstart: i === 0 ? cb.onstart : undefined,
         onend: i === parts.length - 1 ? cb.onend : undefined,
         onlevel: cb.onlevel,
-      }),
-    );
+      });
+    });
   }
 
   /** No voice available: show the words as a caption for about as long as speaking would take. */
   showOnly(text, cb) {
     cb.onstart?.();
+    const ms = 600 + text.length * 55;
+    const t0 = performance.now();
+    const tick = setInterval(() => cb.onprogress?.(Math.min(1, (performance.now() - t0) / ms)), 100);
     const t = setTimeout(() => {
+      clearInterval(tick);
+      this.timers.delete(tick);
       this.timers.delete(t);
       cb.onend?.();
-    }, Math.min(6000, 600 + text.length * 55));
-    this.timers.add(t);
+    }, ms);
+    this.timers.add(t).add(tick);
   }
 
   // ---------------- Kokoro ----------------
@@ -321,6 +334,8 @@ export class Voice {
     };
     item.cb.onstart?.();
     source.start();
+    item.startedAt = this.ctx.currentTime;
+    item.duration = buffer.duration;
     this.trackLevel(item);
   }
 
@@ -344,6 +359,7 @@ export class Voice {
     const clamp = (x) => Math.min(1, Math.max(0, x));
     const tick = () => {
       if (this.playing !== item) return;
+      item.cb.onprogress?.(clamp((this.ctx.currentTime - item.startedAt) / item.duration));
       this.analyser.getByteTimeDomainData(this.levelBuf);
       this.analyser.getByteFrequencyData(freq);
       let sum = 0;

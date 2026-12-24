@@ -237,7 +237,9 @@ export class Medusa {
     const words = Math.min(330, Math.max(190, this.ch * 0.34)); // room kept for captions + buttons
     const cover = Math.max(this.cw / F.w, this.ch / F.h) * 1.04; // a little extra hides the sway
     const fits = (this.ch - words - 50) / (face.bottom - face.top);
-    this.s = Math.min(cover, fits);
+    // held upright, she always reaches both edges of the screen
+    const wide = this.cw <= this.ch ? (this.cw / F.w) * 1.04 : 0;
+    this.s = Math.max(wide, Math.min(cover, fits));
     const s = this.s;
     const iw = F.w * s;
     const ih = F.h * s;
