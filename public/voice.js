@@ -64,6 +64,8 @@ class KokoroClient {
     this.failed = false;
     this.pending = new Map();
     this.made = new Map(); // sentences prepared ahead of time
+    this.done = new Set(); // the ones that are finished
+    this.busy = false;
     this.nextId = 1;
     this.onstatus = null; // ({ type: "progress"|"ready"|"error", progress?, message? })
     this.readyPromise = new Promise((resolve, reject) => {
@@ -132,11 +134,12 @@ class KokoroClient {
   async prepare(sentences) {
     await this.whenReady();
     for (const text of sentences) {
+      if (this.busy) return; // a call is on: her real words come first
       const key = getKokoroVoice() + "|" + text;
       if (this.made.has(key)) continue;
       const job = this.generate(text); // shared if she needs it before it's finished
       this.made.set(key, job);
-      await job.catch(() => this.made.delete(key));
+      await job.then(() => this.done.add(key)).catch(() => this.made.delete(key));
     }
   }
   generate(text) {
@@ -177,6 +180,14 @@ export class Voice {
   /** Get the free voice's opening lines ready before the call starts. */
   prepare(sentences) {
     this.kokoro.prepare(sentences.map((s) => sayable(s.trim()))).catch(() => {});
+  }
+
+  /** True if this line is already made and can be said instantly. */
+  isPrepared(sentence) {
+    return this.mode === "kokoro" && this.kokoro.done.has(getKokoroVoice() + "|" + sayable(sentence.trim()));
+  }
+  set inCall(on) {
+    this.kokoro.busy = on;
   }
 
   get ready() {

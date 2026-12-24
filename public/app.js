@@ -11,6 +11,9 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
+// Said the instant you finish talking, while her real answer is on its way. Kept neutral, so
+// they suit a silly question and a sad one.
+const THINKING_ALOUD = ["Hmm, okay.", "Mm, let me think.", "Okay, hold on.", "Hmm, let me look."];
 const SENTENCES = /[^.!?]+[.!?]+/g;
 const GREETING = "Oh, hi! You looked right at me and you didn't turn to stone, I love that for us. When's your birthday? The snakes have a bet going.";
 
@@ -70,7 +73,7 @@ voice.onError = (err) => {
   console.warn(err);
   note(`⚠ ${err.message} · using the free voice for now`, 10000, true);
 };
-function speak(sentence) {
+function speak(sentence, { aside = false } = {}) {
   sentence = sentence.trim();
   if (!sentence) return;
   pendingUtterances++;
@@ -84,15 +87,11 @@ function speak(sentence) {
       light = captionFor(sentence);
       // AI vs AI: free the microphone completely while she talks, so the other AI's app has it
       if (aiMode && useCloudEars() && !holdMic) ears.release();
-      if (turnStart) {
+      if (turnStart && !aside) {
         const secs = ((performance.now() - turnStart) / 1000).toFixed(1);
         console.info(`Medusa: voice after ${secs}s`);
         turnStart = 0;
-        note(`⚡ replied in ${secs}s`, 3000);
-        if (voice.mode === "kokoro" && secs > 3 && !slowHintShown) {
-          slowHintShown = true;
-          setTimeout(() => note("Too slow? Add a free Groq key in ⚙️ for an instant voice", 8000), 3200);
-        }
+        slowestStart = Number(secs);
       }
       setState("speaking");
       medusa.pulseMouth(1);
@@ -102,6 +101,8 @@ function speak(sentence) {
       if (done) return;
       done = true;
       pendingUtterances = Math.max(0, pendingUtterances - 1);
+      // more is coming but isn't ready yet: she's thinking, not talking
+      if (!replyDone && pendingUtterances === 0 && state === "speaking") setState("thinking");
       maybeBackToListening();
     },
   });
@@ -377,8 +378,19 @@ function interrupt() {
   if (said && history.at(-1)?.role === "user") history.push({ role: "assistant", content: said + " —" });
 }
 
+let lastAside = "";
+/** A quick "hmm" so she reacts right away, if her last answer took a while to start. */
+function thinkAloud(ctrl) {
+  setTimeout(() => {
+    if (abortCtrl !== ctrl || pendingUtterances || slowestStart < 2) return;
+    const ready = THINKING_ALOUD.filter((l) => l !== lastAside && voice.isPrepared(l));
+    if (!ready.length) return;
+    lastAside = ready[Math.floor(Math.random() * ready.length)];
+    speak(lastAside, { aside: true });
+  }, 300);
+}
+let slowestStart = 3; // seconds her last answer took to start (assume slow at first)
 let turnStart = 0; // when you finished talking, to measure how fast she answers
-let slowHintShown = false;
 async function sendUserMessage(text) {
   text = fixHeard(text);
   turnStart = performance.now();
@@ -398,6 +410,8 @@ async function sendUserMessage(text) {
 
   const ctrl = new AbortController();
   abortCtrl = ctrl;
+  thinkAloud(ctrl);
+  let started = false;
   let sentenceBuf = "";
   const flushSentences = (final = false) => {
     // Speak whole sentences so her voice flows smoothly; only a very long sentence is
@@ -408,7 +422,11 @@ async function sendUserMessage(text) {
     for (;;) {
       m = sentenceBuf.match(sentence);
       if (!(m && (m[2] || final))) m = sentenceBuf.length > 160 ? sentenceBuf.match(clause) : null;
+      // Her opening words go out at the first natural pause, so her voice starts sooner.
+      const early = !started && voice.mode === "kokoro" && sentenceBuf.match(/^([^.!?]{16,}?[,;:—–])(\s+)(?=[^\d\s])/);
+      if (early && (!m || m[1].length > early[1].length + 25)) m = early;
       if (!m) break;
+      started = true;
       speak(m[1]);
       sentenceBuf = sentenceBuf.slice(m[0].length);
     }
@@ -464,6 +482,7 @@ function tick() {
 
 async function startCall() {
   inCall = true;
+  voice.inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
   if (usesFreeVoice()) preloadVoice();
   voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
@@ -499,6 +518,7 @@ function endCall() {
   stopListening();
   ears.release();
   inCall = false;
+  voice.inCall = false;
   clearInterval(timerId);
   call.classList.remove("in-call");
   $("callBtn").title = "Call Medusa";
@@ -607,7 +627,7 @@ function preloadVoice() {
     } else if (s.type === "upgrade-skipped") console.info("GPU voice not used:", s);
     else if (s.type === "ready") {
       voiceReady = true;
-      if (!inCall && voice.mode === "kokoro") voice.prepare(GREETING.match(SENTENCES));
+      if (!inCall && voice.mode === "kokoro") voice.prepare([...GREETING.match(SENTENCES), ...THINKING_ALOUD]);
       console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
       note("Medusa's voice is ready 🐍", 3000);
     } else if (s.type === "error") {
