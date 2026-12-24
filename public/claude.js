@@ -6,6 +6,7 @@
 import { buildMessages, buildParams, REFUSAL_LINE } from "./request.js";
 import { MEDUSA_SYSTEM_PROMPT } from "./prompt.js";
 import { getCloudKey } from "./voice.js";
+import { skyFacts } from "./sky.js";
 import { BRAIN_URL } from "./config.js";
 
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm";
@@ -112,7 +113,7 @@ async function viaGroq({ history, signal, onText }) {
   const apiKey = getCloudKey();
   const today = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const messages = [
-    { role: "system", content: `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.` },
+    { role: "system", content: `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.${skyFacts(history)}` },
     ...buildMessages(history, null), // text only: the free models don't see the camera
   ];
 

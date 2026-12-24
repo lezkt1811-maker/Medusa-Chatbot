@@ -1,6 +1,7 @@
 // Shared by server.js (Node) and claude.js (browser, GitHub Pages mode):
 // turns the call history into a Claude Messages API request.
 import { MEDUSA_SYSTEM_PROMPT } from "./prompt.js";
+import { skyFacts } from "./sky.js";
 
 // Haiku: the fastest Claude model, so Medusa answers quickly on a live call.
 export const DEFAULT_MODEL = "claude-haiku-5-5";
@@ -54,7 +55,7 @@ export function buildParams(messages, model = DEFAULT_MODEL) {
     system: [
       // The big persona + astrology block is stable, so it is cached across turns.
       { type: "text", text: MEDUSA_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-      { type: "text", text: `Today's date is ${today}.` },
+      { type: "text", text: `Today's date is ${today}.${skyFacts(messages.filter((m) => typeof m.content === "string"))}` },
     ],
     messages,
   };
