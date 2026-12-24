@@ -51,7 +51,7 @@ export default {
     if (!ORIGINS.includes(origin)) return json({ error: "Medusa only answers on her own pages." }, 403);
     if (env.LIMITER) {
       const { success } = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") || "anon" });
-      if (!success) return json({ error: "Slow down, little star. Give me a minute." }, 429);
+      if (!success) return json({ error: "Ooh, you're fast! Give me one minute, the snakes are dizzy." }, 429);
     }
 
     try {
@@ -61,7 +61,7 @@ export default {
       return json({ error: "Not found" }, 404);
     } catch (err) {
       console.error(pathname, err?.message);
-      return json({ error: "The stars went dark. Try again in a moment." }, 502);
+      return json({ error: "Oops, a snake sat on the stars. Try again in a moment." }, 502);
     }
   },
 };
@@ -78,7 +78,7 @@ async function chat(request, env, gemini, cors, json) {
   const frame = typeof body.snapshot === "string" && body.snapshot.startsWith(JPEG) && body.snapshot.length < 1.5e6 ? body.snapshot.slice(JPEG.length) : "";
 
   const today = new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago", dateStyle: "full" });
-  const system = `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.`;
+  const system = `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.${skyFacts(turns)}${frame ? "" : "\nThere is no camera frame: you can't see the caller, their clothes or their room, so don't mention them."}`;
 
   const { readable, writable } = new TransformStream();
   const out = writable.getWriter();
@@ -128,7 +128,7 @@ async function askGemini(env, model, thinkingLevel, system, turns, frame, onText
     const text = (c?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
     if (text) await onText(text);
     if (d.promptFeedback?.blockReason || c?.finishReason === "SAFETY") {
-      await onText(" No. Even a Gorgon chooses which words to let out. Ask me something else.");
+      await onText(" Nope! Little Susan just covered my mouth with her tail. Ask me something else?");
     }
   });
 }
@@ -172,12 +172,46 @@ async function readEvents(stream, onData) {
   }
 }
 
+// ---------------- signs, worked out here so she never gets one wrong ----------------
+// [month, first day, sign]: true-sky dates from starchart13.com/true-sky-zodiac-dates.html
+const TRUE_SKY = [[1, 20, "Capricorn"], [2, 16, "Aquarius"], [3, 12, "Pisces"], [4, 19, "Aries"], [5, 14, "Taurus"], [6, 22, "Gemini"], [7, 21, "Cancer"], [8, 11, "Leo"], [9, 17, "Virgo"], [10, 31, "Libra"], [11, 23, "Scorpio"], [11, 29, "Ophiuchus"], [12, 18, "Sagittarius"]];
+const TROPICAL = [[1, 20, "Aquarius"], [2, 19, "Pisces"], [3, 21, "Aries"], [4, 20, "Taurus"], [5, 21, "Gemini"], [6, 21, "Cancer"], [7, 23, "Leo"], [8, 23, "Virgo"], [9, 23, "Libra"], [10, 23, "Scorpio"], [11, 22, "Sagittarius"], [12, 22, "Capricorn"]];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth twenty-first twenty-second twenty-third twenty-fourth twenty-fifth twenty-sixth twenty-seventh twenty-eighth twenty-ninth thirtieth thirty-first".split(" ");
+const signOn = (table, m, d) => (table.findLast(([sm, sd]) => m > sm || (m === sm && d >= sd)) || table.at(-1))[2];
+
+function findDates(text) {
+  const t = text.toLowerCase().replace(/(twenty|thirty) (?=[a-z]+(st|nd|rd|th)\b)/g, "$1-");
+  const mon = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+  const day = `(\\d{1,2}(?!\\d)|${[...DAYS].reverse().join("|")})(?:st|nd|rd|th)?`;
+  const month = (w) => MONTHS.findIndex((m) => m.toLowerCase().startsWith(w.slice(0, 3))) + 1;
+  const num = (w) => Number(w) || DAYS.indexOf(w) + 1;
+  const found = [];
+  for (const m of t.matchAll(new RegExp(`\\b${mon}\\.? (?:the )?${day}\\b`, "g"))) found.push([month(m[1]), num(m[2])]);
+  for (const m of t.matchAll(new RegExp(`\\b${day} (?:of )?${mon}\\b`, "g"))) found.push([month(m[2]), num(m[1])]);
+  for (const m of t.matchAll(/\b(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?\b/g)) found.push([Number(m[1]), Number(m[2])]);
+  return found.filter(([m, d]) => m >= 1 && m <= 12 && d >= 1 && d <= 31);
+}
+
+/** Exact signs for today and for any dates the caller has mentioned. */
+function skyFacts(turns) {
+  const [tm, td] = new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "numeric", day: "numeric" }).split("/").map(Number);
+  let facts = `\nThe Sun is in ${signOn(TRUE_SKY, tm, td)} today in the true sky.`;
+  const dates = turns.filter((x) => x.role === "user").flatMap((x) => findDates(x.content)).slice(-4);
+  for (const [m, d] of new Map(dates.map((x) => [x.join(), x])).values()) {
+    const sky = signOn(TRUE_SKY, m, d);
+    const edge = TRUE_SKY.some(([sm, sd]) => sm === m && (d === sd || d === sd - 1));
+    facts += `\nCalculated fact, state it exactly: someone born ${MONTHS[m - 1]} ${d} has a true-sky Sun in ${sky}; the usual horoscope calls them ${signOn(TROPICAL, m, d)}.${edge ? " That day is on a boundary, so the exact year and time decide it." : ""}`;
+  }
+  return facts;
+}
+
 // ---------------- hearing ----------------
 async function hear(request, env, json) {
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (!bytes.length || bytes.length > 3e6) return json({ error: "Didn't catch that, try again" }, 400);
   try {
-    const r = await env.AI.run(HEARING_MODEL, { audio: toBase64(bytes), language: "en" });
+    const r = await env.AI.run(HEARING_MODEL, { audio: toBase64(bytes), language: "en", initial_prompt: "Medusa, Ophiuchus, StarChart13, 13-sign astrology, true-sky zodiac." });
     return json({ text: (r.text || "").trim() });
   } catch (err) {
     console.error(HEARING_MODEL, err.message);

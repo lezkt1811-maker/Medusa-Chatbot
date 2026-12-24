@@ -1,6 +1,7 @@
 import { Medusa } from "./medusa.js";
 import { CloudEars } from "./ears.js";
 import { streamReply, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
+import { fixHeard, sayable } from "./say.js";
 import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +11,7 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
-const GREETING = "You looked me in the eye and you're still breathing. Good. Tell me your birthday, and I'll tell you where the Sun really was.";
+const GREETING = "Oh, hi! You looked right at me and you didn't turn to stone, I love that for us. When's your birthday? The snakes have a bet going.";
 
 const STATUS_TEXT = {
   idle: "Mic muted · tap the mic or type",
@@ -73,21 +74,20 @@ function speak(sentence) {
   if (!sentence) return;
   pendingUtterances++;
   let done = false;
-  // Show her words right away; her voice follows as soon as it's generated.
-  spokenSoFar += (spokenSoFar ? " " : "") + sentence;
-  showHer(spokenSoFar);
-  if (turnStart && !textShownAt) textShownAt = performance.now();
+  let light = null;
   voice.speak(sentence, {
+    onprogress: (p) => light?.(p),
     onstart: () => {
+      // The caption appears with her voice, one sentence at a time, never ahead of it.
+      spokenSoFar += (spokenSoFar ? " " : "") + sentence;
+      light = captionFor(sentence);
       // AI vs AI: free the microphone completely while she talks, so the other AI's app has it
       if (aiMode && useCloudEars() && !holdMic) ears.release();
       if (turnStart) {
         const secs = ((performance.now() - turnStart) / 1000).toFixed(1);
-        const textSecs = (((textShownAt || performance.now()) - turnStart) / 1000).toFixed(1);
-        console.info(`Medusa: words after ${textSecs}s, voice after ${secs}s`);
+        console.info(`Medusa: voice after ${secs}s`);
         turnStart = 0;
-        textShownAt = 0;
-        note(`⚡ replied in ${textSecs}s · voice ${secs}s`, 3000);
+        note(`⚡ replied in ${secs}s`, 3000);
         if (voice.mode === "kokoro" && secs > 3 && !slowHintShown) {
           slowHintShown = true;
           setTimeout(() => note("Too slow? Add a free Groq key in ⚙️ for an instant voice", 8000), 3200);
@@ -96,7 +96,7 @@ function speak(sentence) {
       setState("speaking");
       medusa.pulseMouth(1);
     },
-    onlevel: (level) => medusa.setLevel(level),
+    onlevel: (level, shape) => medusa.setLevel(level, shape),
     onend: () => {
       if (done) return;
       done = true;
@@ -106,14 +106,40 @@ function speak(sentence) {
   });
 }
 
-function showHer(text) {
-  // keep captions to what fits the caption strip (newest words), cut at a word boundary
-  const max = window.innerWidth < 500 ? 115 : 220;
-  if (text.length > max) {
-    const cut = text.slice(-max);
-    text = "…" + cut.slice(cut.indexOf(" ") + 1);
-  }
-  capHer.textContent = text;
+/**
+ * Shows the sentence she's saying. Returns a function that takes how far through it she is (0..1)
+ * and lights up each word as she reaches it. Long sentences turn over like pages.
+ */
+function captionFor(sentence) {
+  const max = window.innerWidth < 500 ? 95 : 180;
+  const words = sentence.split(/\s+/);
+  const lengths = words.map((w) => sayable(w).length + 1); // "1989" takes as long as "nineteen eighty nine"
+  const total = lengths.reduce((a, b) => a + b, 0);
+  const pages = [[]];
+  let chars = 0;
+  words.forEach((w, i) => {
+    if (chars + w.length > max && pages.at(-1).length) {
+      pages.push([]);
+      chars = 0;
+    }
+    pages.at(-1).push(i);
+    chars += w.length + 1;
+  });
+  let shown = null;
+  let spans = [];
+  const update = (p) => {
+    let at = 0;
+    for (let sum = lengths[0]; at < words.length - 1 && sum < p * total; ) sum += lengths[++at];
+    const page = pages.find((g) => g.includes(at));
+    if (page !== shown) {
+      shown = page;
+      spans = page.map((i) => Object.assign(document.createElement("span"), { textContent: words[i] + " " }));
+      capHer.replaceChildren(...spans);
+    }
+    spans.forEach((s, k) => s.classList.toggle("said", page[k] <= at));
+  };
+  update(0);
+  return update;
 }
 
 function maybeBackToListening() {
@@ -351,9 +377,9 @@ function interrupt() {
 }
 
 let turnStart = 0; // when you finished talking, to measure how fast she answers
-let textShownAt = 0;
 let slowHintShown = false;
 async function sendUserMessage(text) {
+  text = fixHeard(text);
   turnStart = performance.now();
   if (!inCall) return;
   if (state === "speaking" || state === "thinking") interrupt();
@@ -478,7 +504,7 @@ function endCall() {
   toggleCamera(false);
   openTyping(false);
   capYou.textContent = "";
-  capHer.textContent = "Call ended. The serpents are sulking.";
+  capHer.textContent = "Call ended. The snakes are waving. All of them.";
   setState("idle");
   statusEl.textContent = "Tap “Call Medusa” to begin";
 }
@@ -610,8 +636,8 @@ $("previewVoice").addEventListener("click", () => {
     return;
   }
   voice.cancel();
-  voice.speak("They called me a monster. I call it excellent boundaries.", {
-    onlevel: (l) => medusa.setLevel(l),
+  voice.speak("They called me a monster. Rude! I was just having a really big hair day.", {
+    onlevel: (level, shape) => medusa.setLevel(level, shape),
   });
 });
 

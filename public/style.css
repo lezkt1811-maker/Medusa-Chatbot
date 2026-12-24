@@ -20,39 +20,31 @@ body {
   overflow: hidden;
 }
 
-/* ---------- layout: portrait = stacked like a phone video call ---------- */
-.call {
-  position: relative;
-  height: 100dvh;
-  display: grid;
-  grid-template-rows: 24% 1fr;
-  gap: 2px;
-  background: #000;
-}
-.tile { position: relative; overflow: hidden; background: var(--panel); }
+/* ---------- layout: Medusa fills the screen ---------- */
+.call { position: relative; height: 100dvh; background: #000; }
+.tile { overflow: hidden; background: var(--panel); }
 .tile.medusa {
+  position: absolute; inset: 0;
   background: var(--bg);
-  --controls: 108px; /* space for the call buttons and the AI notice */
-  --band: 124px; /* the strip for status + captions */
+  --controls: 156px; /* space for the call buttons, the chart link and the AI notice */
+  /* --chin (set by medusa.js): where her chin is. All text stays below it. */
 }
-
-/* landscape / desktop: Medusa fills the screen, you are picture-in-picture */
-@media (min-aspect-ratio: 1/1) {
-  .call { display: block; }
-  .tile.medusa { position: absolute; inset: 0; }
-  .tile.you {
-    position: absolute;
-    z-index: 5;
-    top: 16px;
-    right: 16px;
-    width: clamp(160px, 22vw, 300px);
-    aspect-ratio: 4 / 3;
-    border-radius: 16px;
-    box-shadow: 0 8px 30px #0008, 0 0 0 1px #ffffff1f;
-  }
+/* you: a small picture in the corner, only while your camera is on */
+.tile.you {
+  display: none;
+  position: absolute; z-index: 5; top: 56px; right: 12px;
+  width: clamp(84px, 20vw, 260px); aspect-ratio: 3 / 4;
+  border-radius: 14px; box-shadow: 0 8px 30px #0008, 0 0 0 1px #ffffff1f;
 }
+.call.cam-on .tile.you { display: block; }
+@media (min-aspect-ratio: 1/1) { .tile.you { aspect-ratio: 4 / 3; } }
 
-#stage { position: absolute; inset: 0 0 calc(var(--controls) + var(--band)) 0; display: grid; place-items: center; }
+#stage { position: absolute; inset: 0; }
+/* darkens the painting behind the words so they're easy to read */
+#stage::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; top: var(--chin, 55%); pointer-events: none;
+  background: linear-gradient(to bottom, #07041a00, #07041ab8 45%, #07041af2);
+}
 .medusa-canvas { width: 100%; height: 100%; display: block; }
 
 #selfie { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
@@ -92,16 +84,14 @@ body {
   padding: 6px 12px; border-radius: 999px; background: #0009;
   font-variant-numeric: tabular-nums; font-size: 14px;
 }
-@media (min-aspect-ratio: 1/1) { .top-right { margin-right: calc(clamp(160px, 22vw, 300px) + 16px); } }
 
 .band {
-  position: absolute; left: 0; right: 0; bottom: var(--controls); height: var(--band);
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px;
-  padding: 6px 14px 0; overflow: hidden; pointer-events: none;
-  background: linear-gradient(to bottom, #07041a00, var(--bg) 14px);
+  position: absolute; left: 0; right: 0; bottom: var(--controls); top: calc(var(--chin, 55%) + 6px);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px;
+  padding: 0 16px 6px; overflow: hidden; pointer-events: none;
 }
 .status {
-  flex: none; padding: 3px 12px; border-radius: 999px; background: #ffffff0f;
+  flex: none; padding: 3px 12px; border-radius: 999px; background: #0b0720b0;
   font-size: 12px; color: var(--muted); white-space: nowrap; max-width: 100%;
   overflow: hidden; text-overflow: ellipsis;
   transition: color 0.2s;
@@ -122,19 +112,21 @@ body {
 .captions p:empty { display: none; }
 .cap-you { color: #9fe8b6; font-style: italic; font-size: 14px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap-her { color: #fff; }
+.cap-her span { color: #ffffff80; transition: color 0.12s; }
+.cap-her span.said { color: #fff; }
+.captions p { text-shadow: 0 1px 3px #000, 0 0 12px #000; }
 .call.cc-off .captions { display: none; }
 
 .chart-link {
-  position: absolute; left: 12px; top: 56px; z-index: 4;
+  position: absolute; left: 50%; bottom: 122px; transform: translateX(-50%); z-index: 4; white-space: nowrap;
   padding: 6px 12px; border-radius: 999px;
   background: #0009; color: var(--neon-amber); font-size: 13px; font-weight: 600;
   text-decoration: none; box-shadow: 0 0 0 1px #ffb00055;
 }
 .chart-link:hover { background: #000c; }
 .disclaimer {
-  position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%);
-  padding: 4px 12px; border-radius: 999px; 
-  background: #0009; color: #e8defa; font-size: 12px;
+  position: absolute; left: 50%; bottom: 82px; transform: translateX(-50%);
+  padding: 2px 12px; color: #d9ccf3; font-size: 11.5px; line-height: 1.35;
   white-space: normal;
   text-align: center;
   text-wrap: balance;
@@ -191,9 +183,8 @@ body {
   width: 50px; border-radius: 50%; border: 0; cursor: pointer;
   background: var(--neon-pink); color: #fff; font-size: 18px;
 }
-/* typing open: the strip moves up above the text box, and the AI notice hides */
-.call:has(.type-form:not([hidden])) .tile.medusa { --controls: 148px; }
-.call:has(.type-form:not([hidden])) .disclaimer { display: none; }
+/* typing open: the text box takes the place of the chart link and the AI notice */
+.call:has(.type-form:not([hidden])) :is(.disclaimer, .chart-link) { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .live { animation: none; }
