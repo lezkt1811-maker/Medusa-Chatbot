@@ -26,7 +26,8 @@ const VOICE_MODEL = "@cf/deepgram/aura-1"; // answers in about half a second
 const VOICES = { hannah: "luna", autumn: "asteria", diana: "hera" };
 // Her voice and her brain share one free daily allowance (10,000 neurons), and the voice uses it
 // fastest: about 1,364 per 1,000 letters; a reply takes about 25 to think up. This many letters a
-// day leaves enough for her to keep thinking. Lines she says to everyone are kept, so they're free. After that the page makes her voice on the visitor's own device until midnight UTC.
+// day leaves enough for her to keep thinking. Lines she says to everyone are kept, so they're free.
+// After that, new calls use the voice made on the visitor's own device until midnight UTC.
 const VOICE_LETTERS_A_DAY = 5500;
 const ORIGINS = ["https://lezkt1811-maker.github.io", "https://starchart13.com", "https://www.starchart13.com"];
 // Google's terms don't allow the free tier for visitors in the EEA, UK or Switzerland:
@@ -63,7 +64,7 @@ export default {
     if (request.method !== "POST") return json({ error: "Not found" }, 404);
     if (!ORIGINS.includes(origin)) return json({ error: "Medusa only answers on her own pages." }, 403);
     if (env.LIMITER) {
-      const { success } = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") || "anon" });
+      const { success } = await env.LIMITER.limit({ key: `${request.headers.get("CF-Connecting-IP") || "anon"}${pathname}` });
       if (!success) return json({ error: "Ooh, you're fast! Give me one minute, the snakes are dizzy." }, 429);
     }
 
@@ -153,7 +154,7 @@ async function askCloudflare(env, system, turns, onText) {
     {
       messages: [{ role: "system", content: system }, ...turns],
       stream: true,
-      max_tokens: 400,
+      max_tokens: 220, // short turns; this only stops a runaway
       chat_template_kwargs: { enable_thinking: false },
     },
     // Same place every time, where her persona is already loaded: quicker, and half the allowance.
@@ -282,18 +283,18 @@ async function say(request, env, ctx, cors, json) {
   const body = await request.json().catch(() => ({}));
   const text = typeof body.text === "string" ? body.text.trim().slice(0, 400) : "";
   if (!text) return json({ error: { message: "text is required" } }, 400);
-  const rest = () => json({ error: { message: "Instant voice is resting" } }, 429);
+  const rest = (why = "resting") => json({ error: { message: `Instant voice is ${why}` } }, 429);
   const sound = (data) => new Response(data, { headers: { ...cors, "Content-Type": "audio/mpeg" } });
   const speaker = Object.hasOwn(VOICES, String(body.voice)) ? VOICES[body.voice] : VOICES.hannah;
   const fixed = FIXED_LINES.has(text);
   const line = `${speaker}|${text}`;
   const kept = fixed && (await keptLine(env, line));
   if (kept) return sound(kept);
-  if (resting(VOICE_MODEL)) return rest();
+  if (resting(VOICE_MODEL)) return rest("used up");
   const count = lettersUsed(env, text.length);
   // Well under the limit: count and speak at the same time. Near it, or unsure: count first.
   const room = spoken.day === new Date().toISOString().slice(0, 10) && spoken.letters + text.length < VOICE_LETTERS_A_DAY - 500;
-  if (!room && (await count) > VOICE_LETTERS_A_DAY) return rest();
+  if (!room && (await count) > VOICE_LETTERS_A_DAY) return rest("used up");
   try {
     const res = await env.AI.run(VOICE_MODEL, { text, speaker }, { returnRawResponse: true });
     if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
@@ -306,7 +307,8 @@ async function say(request, env, ctx, cors, json) {
     return sound(data);
   } catch (err) {
     console.error(VOICE_MODEL, err.message);
-    restUntil[VOICE_MODEL] = Date.now() + (/neuron|allocation/i.test(err.message) ? 3600 : 20) * 1000;
-    return rest();
+    const used = /neuron|allocation/i.test(err.message);
+    if (used) restUntil[VOICE_MODEL] = Date.now() + 3600e3; // a passing hiccup is simply tried again
+    return rest(used ? "used up" : "resting");
   }
 }

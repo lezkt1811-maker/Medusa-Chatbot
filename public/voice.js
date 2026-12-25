@@ -1,8 +1,11 @@
 // Medusa's voice. Only natural-sounding neural voices; never the browser's robotic voice.
-//  1. Instant voice (optional, free key): Groq's Orpheus voices, generated in the cloud in well
-//     under a second. Through the local server (GROQ_API_KEY) or the visitor's own free key.
-//  2. Kokoro (free, no key): an open-source neural voice that runs inside the browser (slower).
+//  1. Instant voice from Medusa's own server (fast, no key). Always first choice.
+//  2. Groq's Orpheus voices, with the visitor's own free key, only if the server's voice is
+//     used up when the call starts (Groq's free limit runs out within minutes).
+//  3. Kokoro (free, no key): an open-source neural voice that runs inside the browser (slower).
 //     Default voice "Heart": smooth and warm.
+// The voice is chosen when a call starts and never changes during it. If it fails for a sentence,
+// that sentence is shown as a caption and she carries on in the same voice.
 // If her voice is still downloading, she waits for it. If it can't load at all, she shows
 // captions instead of speaking.
 //
@@ -215,10 +218,10 @@ export class Voice {
     return this.mode !== "kokoro" || this.kokoro.ready;
   }
 
-  /** Decide which engine to use: the visitor's own Groq key, the server's voice, or Kokoro. */
+  /** Decide which engine to use for the whole call: the server's voice, the visitor's own Groq key, or Kokoro. */
   configure({ serverTts = false, ttsUrl = "api/tts" } = {}) {
     this.ttsUrl = ttsUrl;
-    this.mode = getCloudKey() ? "cloud-direct" : serverTts ? "cloud-server" : "kokoro";
+    this.mode = serverTts ? "cloud-server" : getCloudKey() ? "cloud-direct" : "kokoro";
   }
 
   /** Must be called from a click/tap so audio is allowed to play. */
@@ -246,7 +249,7 @@ export class Voice {
     const engine = this.mode === "kokoro" ? "kokoro" : "cloud";
     if (engine === "cloud" && text.length > CLOUD_MAX_CHARS) return this.speakParts(text, cb);
     const ctrl = new AbortController();
-    const audio = engine === "cloud" ? this.fetchCloud(text, ctrl.signal) : this.kokoroAudio(text);
+    const audio = engine === "cloud" ? this.cloudAudio(text, ctrl.signal) : this.kokoroAudio(text);
     const item = { text, cb, ctrl, engine, audio };
     // Lip-sync is worked out before the sentence plays. If it's late or fails, her mouth follows
     // the tone of her voice instead, and she's never held up for it.
@@ -344,6 +347,17 @@ export class Voice {
   }
 
   // ---------------- Instant cloud voice (Groq Orpheus) ----------------
+  /** One more try after a hiccup, so a bad moment on the network doesn't cost her a sentence. */
+  async cloudAudio(text, signal) {
+    try {
+      return await this.fetchCloud(text, signal);
+    } catch (err) {
+      if (signal.aborted || err.usedUp || err.status === 401) throw err;
+      await new Promise((r) => setTimeout(r, 350));
+      if (signal.aborted) throw err;
+      return this.fetchCloud(text, signal);
+    }
+  }
   async fetchCloud(text, signal) {
     const voice = getVoiceId();
     const line = this.mode === "cloud-server" && this.lines.get(`${voice}|${text}`);
@@ -377,10 +391,11 @@ export class Voice {
       } catch {}
       let message = `Instant voice error ${res.status}`;
       if (res.status === 401) message = "The Groq key was rejected";
-      else if (res.status === 429) message = "Instant voice hit its free limit for now";
+      else if (res.status === 429) message = "Her voice needs a moment";
       else if (/terms/i.test(detail)) message = "Accept the Orpheus voice terms in your Groq console first";
       const e = new Error(message);
       e.status = res.status;
+      e.usedUp = /used up/i.test(detail); // today's free amount is gone
       throw e;
     }
     return await this.ctx.decodeAudioData(await res.arrayBuffer());
@@ -399,17 +414,18 @@ export class Voice {
     } catch (err) {
       if (item.ctrl.signal.aborted || err?.name === "AbortError") return;
       this.onError?.(err);
-      this.playing = null;
-      const rest = [item, ...this.queue.splice(0)];
-      for (const r of rest) r.ctrl.abort();
-      if (item.engine === "cloud") {
-        // the instant voice failed: switch to the free Kokoro voice for the rest of the call
-        this.mode = "kokoro";
-        for (const r of rest) this.speak(r.text, r.cb);
-      } else {
-        // the free voice failed to load: captions only (never a robotic voice)
-        for (const r of rest) this.showOnly(r.text, r.cb);
-      }
+      if (this.playing !== item) return;
+      // Never a different voice in the middle of a call: this sentence becomes a caption, and
+      // the next one is tried in the same voice again.
+      item.startedAt = -1;
+      this.showOnly(item.text, {
+        ...item.cb,
+        onend: () => {
+          if (this.playing !== item) return;
+          item.cb.onend?.();
+          this.playNext();
+        },
+      });
       return;
     }
     if (item.ctrl.signal.aborted || this.playing !== item) return;

@@ -88,7 +88,8 @@ function note(text, ms = 5000, important = false) {
 const voice = new Voice();
 voice.onError = (err) => {
   console.warn(err);
-  note(`⚠ ${err.message} · using the free voice for now`, 10000, true);
+  const midnight = new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  note(err.usedUp ? `Her free voice is used up for today · back at ${midnight}` : `${err.message} · showing captions`, 8000, true);
 };
 // Her voice can take a while on a phone. Her words don't: if the voice isn't ready almost at once,
 // show the next sentence (unlit) so nobody sits waiting for an answer that's already here.
@@ -813,7 +814,7 @@ detectMode().then((m) => {
 // ---------- her voice ----------
 /** True when she'll use the free on-device voice (no instant-voice key here or on the server). */
 const usesFreeVoice = () => !getCloudKey() && !serverInfo().tts;
-const instantVoice = () => !!($("cloudInput").value.trim() || getCloudKey() || serverInfo().tts);
+const instantVoice = () => !!(serverInfo().tts || $("cloudInput").value.trim() || getCloudKey());
 
 // The voice list shows instant voices when an instant-voice key is present, free ones otherwise.
 function fillVoices() {
@@ -834,7 +835,7 @@ fillVoices();
 
 /** Gets her hello and her "hmm" from the server before they're needed, so they play at once. */
 function fetchLines() {
-  if (serverInfo().tts && !getCloudKey() && !navigator.connection?.saveData) voice.fetchLines([...sentencesOf(greeting()), ...THINKING_ALOUD], serverUrl("api/tts"));
+  if (serverInfo().tts && !navigator.connection?.saveData) voice.fetchLines([...sentencesOf(greeting()), ...THINKING_ALOUD], serverUrl("api/tts"));
 }
 
 let voiceReady = false;
