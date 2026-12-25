@@ -108,7 +108,7 @@ const GUESSING = /\b(you(?:'re| are| must be| might be| seem| look) (?:probably|
 export const goodRemark = (text) => !!text && !/\bPASS\b/.test(text) && !GUESSING.test(text.replace(/’/g, "'"));
 
 /** Said the instant you finish talking, while her real answer is on its way. Neutral, so they suit a silly question and a sad one. */
-export const THINKING_ALOUD = ["Hmm, okay.", "Mm, let me think.", "Okay, hold on.", "Hmm, let me look."];
+export const THINKING_ALOUD = ["Hmm, okay.", "Hmm, let me think.", "Okay, hold on.", "Hmm, let me look."];
 export const sentencesOf = (text) => text.match(/[^.!?]+[.!?]+/g).map((s) => s.trim());
 /** Live show (open the page with ?live): her hello, and how she behaves in front of an audience. */
 export const LIVE_GREETING = "Oh, hi! I'm Medusa, and yes, I'm an AI. Nobody has turned to stone yet, I love that for us. Put your questions in the comments!";

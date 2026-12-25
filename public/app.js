@@ -97,8 +97,7 @@ function note(text, ms = 5000, important = false) {
 const voice = new Voice();
 voice.onError = (err) => {
   console.warn(err);
-  const midnight = new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  note(err.usedUp ? `Her free voice is used up for today · back at ${midnight}` : `${err.message} · showing captions`, 8000, true);
+  note("Her voice skipped a line · showing captions", 5000);
 };
 // Her voice can take a while on a phone. Her words don't: if the voice isn't ready almost at once,
 // show the next sentence (unlit) so nobody sits waiting for an answer that's already here.
@@ -605,8 +604,7 @@ async function startCall({ showChart = false } = {}) {
   inCall = true;
   voice.inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
-  if (usesFreeVoice()) preloadVoice();
-  voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
+  preloadVoice();
   call.classList.add("in-call");
   $("callBtn").title = "End call";
   callStart = Date.now();
@@ -798,8 +796,6 @@ $("keyForm").addEventListener("submit", (e) => {
   const cloudKey = $("cloudInput").value.trim();
   if (cloudKey) setCloudKey(cloudKey);
   setAiMode($("aiMode").checked);
-  if (inCall) voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
-  if (usesFreeVoice()) preloadVoice();
   call.classList.add("has-key");
   const next = afterKey;
   afterKey = null;
@@ -808,7 +804,6 @@ $("keyForm").addEventListener("submit", (e) => {
 $("forgetKey").addEventListener("click", () => {
   clearKey();
   setCloudKey("");
-  if (inCall) voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
   call.classList.remove("has-key");
   $("keyDialog").close();
   capHer.textContent = "Keys forgotten. They're no longer stored in this browser.";
@@ -819,23 +814,12 @@ detectMode().then((m) => {
   document.body.classList.toggle("byok", m === "browser");
   call.classList.toggle("has-key", !!(getKey() || getCloudKey()));
   warmup();
-  fetchLines();
-  // Start the free voice's one-time download right away, unless she'll use the instant
-  // voice or the visitor asked to save data.
-  if (usesFreeVoice() && !navigator.connection?.saveData) preloadVoice();
+  // Start her voice's one-time download right away, unless the visitor asked to save data.
+  if (!navigator.connection?.saveData) preloadVoice();
 });
 
 // ---------- her voice ----------
-/** True when today's free amount still has room for a call in her fast voice. */
-const fastVoice = () => !!serverInfo().tts && !(serverInfo().voiceLeft < 8);
-/** True when she'll use the spare voice, made on this device. */
-const usesFreeVoice = () => !fastVoice();
-
-/** Gets her hello and her "hmm" from the server before they're needed, so they play at once. */
-function fetchLines() {
-  if (fastVoice() && !navigator.connection?.saveData) voice.fetchLines([...sentencesOf(greeting()), ...THINKING_ALOUD], serverUrl("api/tts"));
-}
-
+voice.fetchLines();
 let voiceReady = false;
 function preloadVoice() {
   voice.preload((s) => {
@@ -843,7 +827,6 @@ function preloadVoice() {
     else if (s.type === "faster") console.info(`Voice moved to the graphics chip: ${s.warmupMs}ms`);
     else if (s.type === "ready") {
       voiceReady = true;
-      if (!inCall && voice.mode === "kokoro") voice.prepare([...sentencesOf(greeting()), ...THINKING_ALOUD]);
       console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
       note("Medusa's voice is ready 🐍", 3000);
     } else if (s.type === "error") {
@@ -864,8 +847,7 @@ function preloadVoice() {
 }
 $("previewVoice").addEventListener("click", () => {
   voice.unlock();
-  voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
-  if (voice.mode === "kokoro" && !voiceReady) {
+  if (!voiceReady) {
     preloadVoice();
     $("previewVoice").textContent = "Loading…";
     setTimeout(() => ($("previewVoice").textContent = "▶ Hear"), 2500);
@@ -936,9 +918,6 @@ $("idleSecs").addEventListener("change", () => {
 $("moodBtn").addEventListener("click", () => $("moodDialog").showModal());
 $("moodDialog").addEventListener("close", () => {
   touched();
-  // get the new mood's hello ready, if she uses the voice made on this device
-  if (!inCall && voiceReady && voice.mode === "kokoro") voice.prepare(sentencesOf(greeting()));
-  fetchLines();
 });
 
 $("camBtn").addEventListener("click", () => toggleCamera());
@@ -974,7 +953,6 @@ window.addEventListener("keydown", (e) => {
 // ---------- live show ----------
 // Viewers' comments wait their turn, so she's never cut off by the next one.
 let awake = null; // keeps the screen on
-let voiceTimer = null;
 function micOff() {
   micOn = false;
   $("micBtn").setAttribute("aria-pressed", "false");
@@ -988,13 +966,6 @@ function showHostBar(on) {
 function countWaiting() {
   $("liveCount").textContent = waitingRoom.length ? `${waitingRoom.length} waiting` : "Ready";
 }
-/** How much of today's fast voice is left, for the host. */
-async function checkVoice() {
-  try {
-    const { voiceLeft } = await (await fetch(serverUrl("api/health"), { cache: "no-store" })).json();
-    $("liveVoice").textContent = Number.isFinite(voiceLeft) ? `Voice left: ${voiceLeft}%` : "";
-  } catch {}
-}
 async function keepAwake() {
   try {
     awake = await navigator.wakeLock?.request("screen");
@@ -1006,12 +977,9 @@ function stageOn() {
   countWaiting();
   showHostBar(true);
   keepAwake();
-  checkVoice();
-  voiceTimer = setInterval(checkVoice, 60000);
 }
 function stageOff() {
   waitingRoom.length = 0;
-  clearInterval(voiceTimer);
   $("liveForm").hidden = true;
   call.classList.remove("host-hidden");
   awake?.release().catch(() => {});

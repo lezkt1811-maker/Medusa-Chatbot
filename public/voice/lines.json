@@ -1,0 +1,62 @@
+{
+ "Hello.": {
+  "file": "01.mp3",
+  "phonemes": "həlˈoʊ."
+ },
+ "You looked straight at me, and you're still here.": {
+  "file": "02.mp3",
+  "phonemes": "juː lˈʊkt stɹˈeɪt æt mˌiː, ænd jʊɹ stˈɪl hˈɪɹ."
+ },
+ "When's your birthday?": {
+  "file": "03.mp3",
+  "phonemes": "wˌɛnz jʊɹ bˈɜːθdeɪ?"
+ },
+ "Oh, hi!": {
+  "file": "04.mp3",
+  "phonemes": "ˈoʊ, hˈaɪ!"
+ },
+ "You didn't turn to stone, I love that for us.": {
+  "file": "05.mp3",
+  "phonemes": "juː dˈɪdnt tˈɜːn tə stˈoʊn, aɪ lˈʌv ðˈæt fɔːɹ ˌʌs."
+ },
+ "There you are.": {
+  "file": "06.mp3",
+  "phonemes": "ðˈɛɹ juː ɑːɹ."
+ },
+ "Three thousand years awake, and I have opinions.": {
+  "file": "07.mp3",
+  "phonemes": "θɹˈiː θˈaʊzənd jˈɪɹz ɐwˈeɪk, ænd aɪ hæv əpˈɪniənz."
+ },
+ "Who's been underestimating you?": {
+  "file": "08.mp3",
+  "phonemes": "hˌuːz bˌɪn ˌʌndɚɹˈɛstᵻmˌeɪɾɪŋ juː?"
+ },
+ "I'm Medusa, and yes, I'm an AI.": {
+  "file": "09.mp3",
+  "phonemes": "aɪm mədˈuːsə, ænd jˈɛs, aɪm ɐn ˌeɪˈaɪ."
+ },
+ "Nobody has turned to stone yet, I love that for us.": {
+  "file": "10.mp3",
+  "phonemes": "nˈoʊbɑːdi hɐz tˈɜːnd tə stˈoʊn jˈɛt, aɪ lˈʌv ðˈæt fɔːɹ ˌʌs."
+ },
+ "Put your questions in the comments!": {
+  "file": "11.mp3",
+  "phonemes": "pˌʊt jʊɹ kwˈɛstʃənz ɪnðə kˈɑːmɛnts!"
+ },
+ "Hmm, okay.": {
+  "file": "12.mp3",
+  "phonemes": "hˈəm, oʊkˈeɪ."
+ },
+ "Hmm, let me think.": {
+  "file": "13.mp3",
+  "phonemes": "hˈəm, lˈɛt mˌiː θˈɪŋk."
+ },
+ "Okay, hold on.": {
+  "file": "14.mp3",
+  "phonemes": "oʊkˈeɪ, hˈoʊld ˈɔn."
+ },
+ "Hmm, let me look.": {
+  "file": "15.mp3",
+  "phonemes": "hˈəm, lˈɛt mˌiː lˈʊk."
+ }
+}

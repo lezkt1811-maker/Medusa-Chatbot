@@ -7,6 +7,7 @@ const SAY = [
   [/\bCaput\b/g, "kayput"],
   [/\bStar ?Chart ?13\b/gi, "Star Chart thirteen"],
   [/\bIAU\b/g, "I. A. U."],
+  [/(?<!\d ?)\bmm+\b/gi, "hmm"], // her voice would spell "Mm" as letters
 ];
 
 const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
