@@ -31,6 +31,17 @@ const F = {
   lidTint: null, // e.g. "rgba(120,88,52,A)" to tint closed lids (A = opacity)
   // Ripple the serpents in her hair, keeping this face area perfectly still.
   hairWave: { face: { x: 374, y: 392, rx: 142, ry: 178 } },
+  hairTop: 10, // the highest serpent: everything from here to her chin is kept on screen
+  // Each serpent's head, how far around it moves, and which way it strikes.
+  serpents: [
+    { x: 105, y: 72, r: 82, out: [-0.8, 0.3] },
+    { x: 104, y: 185, r: 82, out: [-0.8, 0.5] },
+    { x: 116, y: 402, r: 86, out: [-0.8, 0.5] },
+    { x: 72, y: 618, r: 88, out: [-0.5, 0.8] },
+    { x: 652, y: 74, r: 84, out: [0.7, 0.6] },
+    { x: 606, y: 290, r: 78, out: [0.8, 0.5] },
+    { x: 642, y: 492, r: 84, out: [0.6, 0.7] },
+  ],
   // No painted tongue in this portrait: a split serpent tongue is drawn while she talks.
   // (For a portrait with a painted tongue: tongue: { painted: { x0, x1, y0, y1 } }.)
   tongue: null,
@@ -140,6 +151,12 @@ export class Medusa {
       console.info("Mouth drawn without WebGL:", err.message);
     }
 
+    try {
+      this.prepareSerpents();
+    } catch (err) {
+      console.info("Serpents drawn without WebGL:", err.message);
+    }
+
     // Soft blurred backdrop for the empty space on wide screens.
     this.backdrop = makeCanvas(184, 276);
     const b = this.backdrop.getContext("2d");
@@ -190,6 +207,66 @@ export class Medusa {
     hm.putImageData(data, 0, 0);
     this.waveLayer = makeCanvas(hw, hh);
     this.prepareMouthAndLids();
+  }
+
+  /** A sheet over the whole painting that carries the serpents; her face, neck and body hold still. */
+  prepareSerpents() {
+    const box = { x: 0, y: 0, w: F.w, h: 880 };
+    const mesh = new FaceMesh(this.img, box, null);
+    const { face } = F.hairWave;
+    mesh.hold = mesh.points.map(([x, y]) => {
+      const d = Math.hypot((x - face.x) / face.rx, (y - face.y) / face.ry);
+      let a = smooth(1.0, 1.35, d);
+      if (y > face.y) a *= lerp(1, smooth(105, 165, Math.abs(x - face.x)), smooth(face.y, face.y + 120, y)); // neck
+      if (x > face.x) a *= 1 - smooth(585, 650, y); // her scaled shoulder
+      else a *= lerp(1, 1 - smooth(185, 250, x), smooth(560, 660, y)) * (1 - smooth(760, 860, y));
+      return a * smooth(0, 26, x) * smooth(0, 26, F.w - x) * smooth(0, 14, y); // the painting's edges
+    });
+    mesh.near = F.serpents.map((s) => mesh.points.map(([x, y]) => Math.exp(-((x - s.x) ** 2 + (y - s.y) ** 2) / (1.1 * s.r * s.r))));
+    this.strikes = F.serpents.map(() => ({ at: -9, next: 2 + Math.random() * 9 }));
+    this.slither = 0; // runs faster when she's excited, without ever jumping
+    this.serpents = mesh;
+  }
+
+  /** Every serpent slithers; each head sways on its own and now and then strikes. */
+  drawSerpents(ctx, dt) {
+    const mesh = this.serpents;
+    const calm = this.still?.matches ? 0.25 : 1;
+    this.slither += dt * (0.75 + this.m.speed * 0.4 + this.wrath * 0.8);
+    const q = this.slither;
+    const wave = (4 + this.m.wave * 0.5 + this.wrath * 2.5) * calm;
+    const swing = (13 + this.m.wave * 0.9 + this.wrath * 5) * calm;
+    const heads = F.serpents.map((s, i) => {
+      const k = this.strikes[i];
+      if (this.t > k.next) {
+        k.at = this.t;
+        k.next = this.t + (5 + Math.random() * 11) * (1 - this.wrath * 0.6);
+      }
+      const p = (this.t - k.at) / 0.95; // draw back, lunge, settle
+      const lunge = p < 0 || p > 1 ? 0 : p < 0.3 ? -0.35 * Math.sin((p / 0.3) * Math.PI) : Math.sin(((p - 0.3) / 0.7) * Math.PI) ** 1.5;
+      const f = 0.8 + i * 0.07; // each has its own rhythm
+      return {
+        s,
+        dx: swing * (Math.sin(q * f + i * 2.1) * 0.8 + Math.sin(q * f * 1.9 + i) * 0.25) + s.out[0] * lunge * 24 * calm,
+        dy: swing * (Math.cos(q * f * 0.85 + i * 1.7) * 0.75) + s.out[1] * lunge * 24 * calm,
+        turn: 0.13 * calm * Math.sin(q * f * 1.2 + i * 1.3) + lunge * 0.1 * calm,
+      };
+    });
+    const move = (x, y, _, n) => {
+      const hold = mesh.hold[n];
+      if (!hold) return [x, y];
+      let dx = wave * (Math.sin(y * 0.033 - q * 1.9) + 0.45 * Math.sin(y * 0.061 + x * 0.012 + q * 1.3));
+      let dy = wave * 0.8 * Math.sin(x * 0.036 - q * 1.6 + y * 0.008);
+      for (let i = 0; i < heads.length; i++) {
+        const near = mesh.near[i][n];
+        if (near < 0.01) continue;
+        const h = heads[i];
+        dx += near * (h.dx - (y - h.s.y) * h.turn);
+        dy += near * (h.dy + (x - h.s.x) * h.turn);
+      }
+      return [x + dx * hold, y + dy * hold];
+    };
+    mesh.draw(ctx, move, this.s * this.dpr);
   }
 
   /** Turns her painted amber irises a luminous emerald (the slit pupils stay dark). */
@@ -266,42 +343,39 @@ export class Medusa {
     this.fire.width = Math.round(this.cw / 2);
     this.fire.height = Math.round(this.ch / 2);
 
-    // Fill the whole screen, but only as large as keeps her forehead below the top bar and her
-    // chin above the words. The page puts all text below --chin, so it's never over her face.
-    const face = F.face;
+    // As large as fits with every serpent on the screen and her chin above the words. The page
+    // puts all text below --chin, so it's never over her face.
+    const { face, hairTop } = F;
     const words = Math.min(330, Math.max(190, this.ch * 0.34)); // room kept for captions + buttons
-    const cover = Math.max(this.cw / F.w, this.ch / F.h) * 1.04; // a little extra hides the sway
-    const fits = (this.ch - words - 50) / (face.bottom - face.top);
-    // held upright, she always reaches both edges of the screen
-    const wide = this.cw <= this.ch ? (this.cw / F.w) * 1.04 : 0;
-    this.s = Math.max(wide, Math.min(cover, fits));
-    const s = this.s;
+    const top = 50; // room kept for the bar at the top
+    const room = this.ch - words - top;
+    const s = (this.s = Math.min((this.cw / F.w) * 1.03, room / (face.bottom - hairTop)));
     const iw = F.w * s;
     const ih = F.h * s;
-    const ox = this.cw / 2 - F.focus.x * s;
-    this.ox = iw >= this.cw ? Math.min(0, Math.max(this.cw - iw, ox)) : (this.cw - iw) / 2;
-    const chinAt = Math.min(this.ch - words, Math.max(50 + (face.bottom - face.top) * s, this.ch * 0.54));
-    const oy = chinAt - face.bottom * s;
-    this.oy = Math.min(0, ih >= this.ch ? Math.max(this.ch - ih, oy) : oy);
+    this.ox = (this.cw - iw) / 2;
+    this.oy = top + (room - (face.bottom - hairTop) * s) * 0.4 - hairTop * s;
     this.container.parentElement?.style.setProperty("--chin", `${Math.round(this.oy + face.bottom * s)}px`);
 
-    // Where the painting is narrower than the screen, melt its sides into the backdrop.
+    // Where the painting is smaller than the screen, melt its edges into the backdrop.
     this.sides = null;
-    if (iw < this.cw - 1 && this.backdrop) {
+    if (this.backdrop) {
       const c = (this.sides = makeCanvas(Math.round(this.cw), Math.round(this.ch)));
       const g = c.getContext("2d");
-      const at = (x) => Math.min(1, Math.max(0, x / this.cw));
-      const fade = iw * 0.16;
-      const grad = g.createLinearGradient(0, 0, this.cw, 0);
-      grad.addColorStop(0, "#000");
-      grad.addColorStop(at(this.ox + 8), "#000");
-      grad.addColorStop(at(this.ox + fade), "transparent");
-      grad.addColorStop(at(this.ox + iw - fade), "transparent");
-      grad.addColorStop(at(this.ox + iw - 8), "#000");
-      grad.addColorStop(1, "#000");
-      g.fillStyle = grad;
-      g.fillRect(0, 0, c.width, c.height);
-      g.globalCompositeOperation = "source-in";
+      // see-through where the painting shows, solid outside it
+      const fade = (x1, y1, from, to, soft, size) => {
+        const grad = g.createLinearGradient(0, 0, x1, y1);
+        const at = (v) => Math.min(1, Math.max(0, v / size));
+        if (from > -4) [["transparent", from + 6], ["#000", from + 6 + soft]].forEach(([k, v]) => grad.addColorStop(at(v), k));
+        else grad.addColorStop(0, "#000");
+        if (to < size + 4) [["#000", to - 6 - soft], ["transparent", to - 6]].forEach(([k, v]) => grad.addColorStop(at(v), k));
+        else grad.addColorStop(1, "#000");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, c.width, c.height);
+      };
+      fade(this.cw, 0, this.ox, this.ox + iw, iw * 0.07, this.cw);
+      g.globalCompositeOperation = "destination-in";
+      fade(0, this.ch, this.oy, this.oy + ih, ih * 0.05, this.ch);
+      g.globalCompositeOperation = "source-out";
       g.drawImage(this.backdrop, 0, 0, c.width, c.height);
     }
   }
@@ -364,7 +438,8 @@ export class Medusa {
     ctx.drawImage(this.src, 0, 0);
 
     // 2. serpents ripple: wavy copy of the hair, masked away from her face
-    if (F.hairWave) this.drawWaves(ctx, t);
+    if (this.serpents && !this.serpents.lost) this.drawSerpents(ctx, dt);
+    else if (F.hairWave) this.drawWaves(ctx, t);
 
     // 3. lips part when she speaks
     this.drawMouth(ctx, t, dt);

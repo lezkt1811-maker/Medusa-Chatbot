@@ -1,5 +1,5 @@
-// Moves the lower half of her painted face as one soft, stretchy sheet, drawn by the phone's
-// graphics chip. Two sheets meet at the line between her lips, so the mouth can open cleanly.
+// Moves part of the painting (the lower half of her face, or her serpents) as a soft, stretchy sheet, drawn by the phone's
+// graphics chip. For her face, two sheets meet at the line between her lips, so the mouth can open cleanly.
 const VERT = `attribute vec2 to; attribute vec2 uv; varying vec2 v;
 void main(){ v = uv; gl_Position = vec4(to.x * 2.0 - 1.0, 1.0 - to.y * 2.0, 0.0, 1.0); }`;
 const FRAG = `precision mediump float; varying vec2 v; uniform sampler2D img;
@@ -7,7 +7,7 @@ void main(){ gl_FragColor = vec4(texture2D(img, v).rgb, 1.0); }`;
 const COLS = 48;
 
 export class FaceMesh {
-  /** source: the painting · box: { x, y, w, h } the part that moves · lip: y of the lip line */
+  /** source: the painting · box: { x, y, w, h } the part that moves · lip: y of the lip line (null: one even sheet) */
   constructor(source, box, lip) {
     this.box = box;
     this.canvas = document.createElement("canvas");
@@ -28,7 +28,7 @@ export class FaceMesh {
 
     // rows of the sheet: close together around the lips, wider apart elsewhere
     const row = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
-    const sheets = [row(box.y, lip, 14), [...row(lip, lip + 40, 14), ...row(lip + 40, box.y + box.h, 18).slice(1)]];
+    const sheets = lip === null ? [row(box.y, box.y + box.h, 56)] : [row(box.y, lip, 14), [...row(lip, lip + 40, 14), ...row(lip + 40, box.y + box.h, 18).slice(1)]];
     this.points = []; // [x, y, isUpper] in painting pixels
     const index = [];
     sheets.forEach((rows, k) => {
@@ -76,7 +76,7 @@ export class FaceMesh {
     }
     for (let i = 0; i < this.points.length; i++) {
       const p = this.points[i];
-      const [x, y] = move(p[0], p[1], p[2]);
+      const [x, y] = move(p[0], p[1], p[2], i);
       this.to[i * 2] = (x - box.x) / box.w;
       this.to[i * 2 + 1] = (y - box.y) / box.h;
     }
