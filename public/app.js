@@ -134,7 +134,7 @@ function speak(sentence, { aside = false } = {}) {
       setState("speaking");
       // what she says, or what she was asked about; burns until her turn ends
       const asked = history.findLast((m) => m.role === "user")?.content || "";
-      if (style.mode === "wrath" && !aside && !isSerious(history) && (isInjustice(sentence) || isInjustice(asked))) medusa.setWrath(1);
+      if (style.mode === "wrath" && !aside && (isInjustice(asked) || (isInjustice(sentence) && !isSerious(history)))) medusa.setWrath(1);
       medusa.pulseMouth(1);
     },
     onlevel: (level, shape) => medusa.setLevel(level, shape),
