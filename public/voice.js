@@ -39,7 +39,10 @@ const store = {
 };
 export const getCloudKey = () => store.get(CLOUD_KEY_STORE);
 export const setCloudKey = (v) => store.set(CLOUD_KEY_STORE, (v || "").trim());
-export const getVoiceId = () => store.get(CLOUD_VOICE_STORE) || DEFAULT_VOICE_ID;
+export const getVoiceId = () => {
+  const id = store.get(CLOUD_VOICE_STORE);
+  return [...CLOUD_VOICES, ...MORE_VOICES].some((v) => v.id === id) ? id : DEFAULT_VOICE_ID; // a voice that was taken out
+};
 export const setVoiceId = (v) => store.set(CLOUD_VOICE_STORE, (v || "").trim());
 // Instant voices (Groq Orpheus): the smooth female voices.
 export const CLOUD_VOICES = [
@@ -47,10 +50,9 @@ export const CLOUD_VOICES = [
   { id: "autumn", label: "Autumn (soft, sultry)" },
   { id: "diana", label: "Diana (confident, sassy)" },
 ];
+// Katy's rule: never a British accent, in any list.
 // More voices from her own server. Groq doesn't have these.
 export const MORE_VOICES = [
-  { id: "pandora", label: "Pandora", about: "British, smooth and breathy" },
-  { id: "athena", label: "Athena", about: "British, mature and calm" },
   { id: "helena", label: "Helena", about: "Warm, with a rasp" },
   { id: "juno", label: "Juno", about: "Melodic and breathy" },
   { id: "cora", label: "Cora", about: "Smooth and melodic" },
@@ -74,10 +76,9 @@ export const KOKORO_VOICES = [
   { id: "af_heart", label: "Heart ❤️ (smooth, warm)" },
   { id: "af_bella", label: "Bella 🔥 (sultry)" },
   { id: "af_nicole", label: "Nicole 🎧 (soft whisper)" },
-  { id: "bf_emma", label: "Emma (British, elegant)" },
 ];
 const KOKORO_VOICE_STORE = "medusa.kokoroVoice2"; // new key so everyone starts on the smooth default
-export const getKokoroVoice = () => store.get(KOKORO_VOICE_STORE) || "af_heart";
+export const getKokoroVoice = () => (KOKORO_VOICES.some((v) => v.id === store.get(KOKORO_VOICE_STORE)) ? store.get(KOKORO_VOICE_STORE) : "af_heart");
 export const setKokoroVoice = (v) => store.set(KOKORO_VOICE_STORE, v);
 const KOKORO_SPEED = 1.0;
 
