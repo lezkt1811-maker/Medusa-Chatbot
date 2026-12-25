@@ -281,3 +281,33 @@ body:not(.byok) .anthropic-field, body.byok .server-field { display: none; }
   .wheel-btn, .chart-link { padding: 0 8px; font-size: 11.5px; }
   .disclaimer { padding: 2px 4px; width: 96vw; max-width: 96vw; font-size: 10.5px; }
 }
+
+/* ---------- live show (?live): a clean picture for the audience, a small bar for the host ----------
+   TikTok covers the top edge and the lower part of the picture with its own buttons and comments, so
+   her name sits a little lower, her words sit right under her chin, and the host bar goes below. */
+.show :is(#keyBtn, .timer, .links, .disclaimer, #camBtn, #typeBtn, #ccBtn, .type-form) { display: none !important; }
+.show .topbar { padding-top: 56px; }
+.show .topbar .muted { display: inline !important; color: #fff; }
+.show .tile.medusa { --controls: 96px; }
+.show .in-call .tile.medusa, .show .call.in-call .tile.medusa { --controls: 176px; }
+.show .band { justify-content: flex-start; top: calc(var(--chin, 55%) + 14px); gap: 8px; }
+.show .status { order: 2; margin-top: auto; }
+.show .captions { gap: 8px; align-items: center; }
+.show .captions { width: 100%; }
+.show .captions p { font-size: clamp(21px, min(5.8vw, 3.4vh), 64px); font-weight: 700; line-height: 1.25; text-wrap: balance; }
+.show .captions .cap-you:not(:empty) {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; padding: 7px 15px; border-radius: 14px;
+  background: #f4ecff; color: #1a0b33; font-size: clamp(15px, min(4.2vw, 2.4vh), 44px) !important; font-style: normal; white-space: normal; text-shadow: none;
+}
+.show .in-call .controls { background: none; box-shadow: none; backdrop-filter: none; }
+.show .call.host-hidden :is(.status, .controls, .mood-btn) { display: none; }
+.live-form { position: absolute; z-index: 11; left: 50%; bottom: 78px; transform: translateX(-50%); width: min(94%, 620px); }
+.live-form[hidden] { display: none; }
+.live-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; white-space: nowrap; }
+.live-top span:not(:empty) { padding: 3px 10px; border-radius: 999px; background: #0b0720d0; color: #e2d8fa; }
+.live-top button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #ffffff30; background: #0b0720d0; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+#liveStop { margin-left: auto; }
+.live-row { display: grid; grid-template-columns: 27% 1fr 50px; gap: 6px; }
+.live-row input { min-width: 0; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid #ffffff30; background: #0b0720ee; color: var(--text); font-size: 16px; }
+.live-row input:focus { outline: 2px solid var(--neon-pink); }
+.live-row button { border: 0; border-radius: 14px; background: var(--neon-pink); color: #fff; font-size: 18px; cursor: pointer; }

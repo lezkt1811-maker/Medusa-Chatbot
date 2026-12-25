@@ -7,6 +7,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **Hands-free voice conversation.** Just talk. She hears you, answers out loud, and you can tap her (or press `Esc`) to interrupt.
 - **A living portrait.** Her mouth follows the sounds she makes (open for "ah", wide for "ee", round for "oo"), a split serpent tongue slithers out, she blinks, her emerald eyes glow, the serpents in her hair ripple, and her **third eye** blazes while she "consults the stars".
 - **Three moods.** Tap the mood button at the top: 👁️ **The Oracle** (thoughtful), 🐍 **The Serpent** (comedy) or 🔥 **The Wrath** (fierce, on women's side; flames rise when she talks about documented injustice). Humor can be mild, medium or extra persistent.
+- **Live show mode.** Open `public/?live` for TikTok LIVE and the like: a clean picture, big captions, and a small bar where the host passes her viewers' comments. Tap her to hide or show the bar. Her stage rules are `LIVE_RULES` in `public/moods.js`.
 - **She speaks up by herself.** After 45 quiet seconds she makes one remark, then waits for you. It never happens while you type or talk, or after something serious, and it can be switched off.
 - **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
 - **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.

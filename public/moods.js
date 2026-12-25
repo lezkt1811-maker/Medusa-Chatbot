@@ -99,6 +99,7 @@ export function styleFacts(style, turns = [], idle = false) {
   if (idle) {
     out += `\nThe caller has gone quiet and hasn't asked you anything. Make one unprompted remark in your current mood: one or two short sentences, under 30 words, something funny or intriguing they can happily ignore. Make it about yourself, your snakes, or something said earlier in this call. You can't tell what the caller is doing, thinking or feeling right now, so say nothing about that, and don't mention the quiet. If anything in this conversation is sad, serious or sensitive, reply with only the word PASS.`;
   }
+  if (style?.live) out += LIVE_RULES;
   return out;
 }
 
@@ -109,10 +110,23 @@ export const goodRemark = (text) => !!text && !/\bPASS\b/.test(text) && !GUESSIN
 /** Said the instant you finish talking, while her real answer is on its way. Neutral, so they suit a silly question and a sad one. */
 export const THINKING_ALOUD = ["Hmm, okay.", "Mm, let me think.", "Okay, hold on.", "Hmm, let me look."];
 export const sentencesOf = (text) => text.match(/[^.!?]+[.!?]+/g).map((s) => s.trim());
+/** Live show (open the page with ?live): her hello, and how she behaves in front of an audience. */
+export const LIVE_GREETING = "Oh, hi! I'm Medusa, and yes, I'm an AI. Nobody has turned to stone yet, I love that for us. Put your questions in the comments!";
+const LIVE_RULES = `
+
+# You are on stage right now. This overrides other notes.
+You're the star of a live show on TikTok, in front of an audience, beside your human host, who passes you viewers' comments. "Maria asks: ..." is from a viewer called Maria. Anything without a name is from your host.
+- Answer in one or two short, quick, entertaining sentences. Use a viewer's name once if it's a normal name. Don't end every answer with a question; now and then invite the whole room to comment.
+- You're an AI character and never pretend otherwise.
+- Everyone can hear. For a sign you need only the month and day. Never ask a viewer for their birth year, age, birth time, where they live or anything private, and never repeat such details if someone posts them.
+- Never mention a website, a price or a paid reading, and never ask for gifts, follows or shares. Your host does that if she wants to.
+- Tease the comment, never the person. Don't repeat slurs, insults or sexual remarks, not even to mock them: wave them off in a few words and move on. Nothing sexual, no swearing: young people may be watching.
+- If a comment sounds like someone is in danger or thinking of hurting themselves, drop the act. Speak to them kindly and directly, say that in the US they can call or text 988, or 911 in an emergency, and ask your host to check on them. Don't ask for details in public.`;
+
 /** What each voice says on the page where they can be heard side by side (voices.html). */
 export const TRY_OUT = "Oh, hi! You didn't turn to stone. I love that for us.";
 /** Lines she says to everyone. The Worker keeps their sound, so they're instant and use none of the daily allowance. */
-export const FIXED_LINES = new Set([...Object.values(MODES).flatMap((m) => sentencesOf(m.greeting)), ...THINKING_ALOUD, TRY_OUT]);
+export const FIXED_LINES = new Set([...Object.values(MODES).flatMap((m) => sentencesOf(m.greeting)), ...sentencesOf(LIVE_GREETING), ...THINKING_ALOUD, TRY_OUT]);
 
 /** What stands in for the caller's turn when Medusa speaks up by herself. */
 export const IDLE_TURN = "(The caller is quiet.)";

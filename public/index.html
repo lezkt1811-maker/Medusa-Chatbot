@@ -77,6 +77,21 @@
       <div class="disclaimer">You’re talking to an AI. It can make mistakes, and chats may be reviewed. Don't share private details.</div>
     </section>
 
+    <!-- Live show (add ?live to the address): the host passes her viewers' comments -->
+    <form id="liveForm" class="live-form" hidden>
+      <div class="live-top">
+        <span id="liveCount" role="status">Ready</span>
+        <span id="liveVoice"></span>
+        <button type="button" id="liveStop">Stop her</button>
+        <button type="button" id="liveHide">Hide</button>
+      </div>
+      <div class="live-row">
+        <input id="liveWho" autocomplete="off" placeholder="Name" maxlength="30" aria-label="Viewer's name" />
+        <input id="liveAsk" autocomplete="off" placeholder="Their comment" maxlength="400" aria-label="Viewer's comment" />
+        <button type="submit" aria-label="Give it to Medusa">➤</button>
+      </div>
+    </form>
+
     <!-- Type instead of talking -->
     <form id="typeForm" class="type-form" hidden>
       <input id="typeInput" autocomplete="off" placeholder="Type to Medusa… (e.g. “I was born Dec 3rd”)" maxlength="600" />

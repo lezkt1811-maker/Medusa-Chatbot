@@ -2,7 +2,7 @@ import { Medusa } from "./medusa.js";
 import { CloudEars } from "./ears.js";
 import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
-import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf } from "./moods.js";
+import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf, LIVE_GREETING } from "./moods.js";
 import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, MORE_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +12,10 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
+
+// Live show mode, for TikTok LIVE and the like: open the page with ?live at the end of its address.
+const LIVE = new URLSearchParams(location.search).has("live");
+const waitingRoom = []; // live show: comments she hasn't answered yet
 
 const STATUS_TEXT = {
   idle: "Mic muted · tap the mic or type",
@@ -60,7 +64,12 @@ const style = {
 const IDLE_CHOICES = ["30", "45", "90", "180"]; // seconds of quiet before she speaks up
 let remarksOn = saved("medusa.remarks", "1") === "1";
 let idleSecs = Number(IDLE_CHOICES.find((s) => s === saved("medusa.idleSecs")) || 45);
-const greeting = () => MODES[style.mode].greeting;
+if (LIVE) {
+  style.live = true;
+  STATUS_TEXT.idle = "Type a comment, or tap the mic to talk to her";
+  STATUS_TEXT.speaking = "Medusa is speaking";
+}
+const greeting = () => (LIVE ? LIVE_GREETING : MODES[style.mode].greeting);
 
 let noteUntil = 0;
 function setState(s) {
@@ -156,7 +165,7 @@ function speak(sentence, { aside = false } = {}) {
  * and lights up each word as she reaches it. Long sentences turn over like pages.
  */
 function captionFor(sentence) {
-  const max = window.innerWidth < 500 ? 95 : 180;
+  const max = LIVE ? 64 : window.innerWidth < 500 ? 95 : 180;
   const words = sentence.split(/\s+/);
   const lengths = words.map((w) => sayable(w).length + 1); // "1989" takes as long as "nineteen eighty nine"
   const total = lengths.reduce((a, b) => a + b, 0);
@@ -445,6 +454,7 @@ async function sendUserMessage(text) {
   if (!inCall) return;
   if (state === "speaking" || state === "thinking") interrupt();
   stopListening();
+  if (LIVE) micOff(); // on stage she hears one thing at a time, not everything the host says
   touched();
   mayRemark = true;
 
@@ -548,6 +558,8 @@ function quietNow() {
     !pendingUtterances &&
     !(state === "listening" && ears.speaking) &&
     !$("typeInput").value.trim() &&
+    !$("liveAsk").value.trim() &&
+    !waitingRoom.length &&
     !document.querySelector("dialog[open]") &&
     !isSerious(history)
   );
@@ -606,13 +618,13 @@ async function startCall({ showChart = false } = {}) {
     { role: "user", content: "(The caller has just joined the video call.)" },
     { role: "assistant", content: greeting() },
   ];
-  micOn = canHear();
+  micOn = canHear() && !LIVE;
   call.classList.toggle("mic-on", micOn);
   $("micBtn").setAttribute("aria-pressed", String(micOn));
   if (!micOn) openTyping(true);
   // ask for the microphone now, while we're inside the tap
   // (in AI vs AI mode the mic stays free until she has finished her greeting)
-  if (useCloudEars() && !aiMode) ears.prepare(voice.ctx).catch(micBlocked);
+  if (useCloudEars() && !aiMode && !LIVE) ears.prepare(voice.ctx).catch(micBlocked);
   hiss(0.9, 0.06);
 
   // Medusa greets you first
@@ -624,10 +636,12 @@ async function startCall({ showChart = false } = {}) {
     history = [];
     sendUserMessage(CHART_MESSAGE);
   } else sentencesOf(greeting()).forEach((s) => speak(s));
-  if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
+  if (LIVE) stageOn();
+  else if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
 }
 
 function endCall() {
+  if (LIVE) stageOff();
   touched();
   mayRemark = false;
   interrupt();
@@ -643,7 +657,7 @@ function endCall() {
   capYou.textContent = "";
   capHer.textContent = "Call ended. The snakes are waving. All of them.";
   setState("idle");
-  statusEl.textContent = "Tap “Call Medusa” to begin";
+  statusEl.textContent = BEGIN;
 }
 
 // ---------- reading her wheel from screenshots ----------
@@ -747,6 +761,7 @@ $("wheelDialog").addEventListener("close", () => {
 });
 
 function openTyping(open) {
+  if (LIVE) open = false; // the host bar does this job
   const form = $("typeForm");
   form.hidden = !open;
   $("typeBtn").setAttribute("aria-pressed", String(open));
@@ -976,11 +991,87 @@ function interruptAndListen() {
   if (micOn && canHear()) startListening();
   else setState("idle");
 }
-document.querySelector(".tile.medusa").addEventListener("click", interruptAndListen);
+document.querySelector(".tile.medusa").addEventListener("click", () => (LIVE && inCall ? showHostBar($("liveForm").hidden) : interruptAndListen()));
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") interruptAndListen();
 });
 
+// ---------- live show ----------
+// Viewers' comments wait their turn, so she's never cut off by the next one.
+let awake = null; // keeps the screen on
+let voiceTimer = null;
+function micOff() {
+  micOn = false;
+  $("micBtn").setAttribute("aria-pressed", "false");
+  call.classList.remove("mic-on");
+  ears.release(); // the streaming app may need the microphone
+}
+function showHostBar(on) {
+  $("liveForm").hidden = !on;
+  call.classList.toggle("host-hidden", !on);
+}
+function countWaiting() {
+  $("liveCount").textContent = waitingRoom.length ? `${waitingRoom.length} waiting` : "Ready";
+}
+/** How much of today's fast voice is left, for the host. */
+async function checkVoice() {
+  try {
+    const { voiceLeft } = await (await fetch(serverUrl("api/health"), { cache: "no-store" })).json();
+    $("liveVoice").textContent = Number.isFinite(voiceLeft) ? `Voice left: ${voiceLeft}%` : "";
+  } catch {}
+}
+async function keepAwake() {
+  try {
+    awake = await navigator.wakeLock?.request("screen");
+  } catch {
+    /* not possible here */
+  }
+}
+function stageOn() {
+  countWaiting();
+  showHostBar(true);
+  keepAwake();
+  checkVoice();
+  voiceTimer = setInterval(checkVoice, 60000);
+}
+function stageOff() {
+  waitingRoom.length = 0;
+  clearInterval(voiceTimer);
+  $("liveForm").hidden = true;
+  call.classList.remove("host-hidden");
+  awake?.release().catch(() => {});
+  awake = null;
+}
+function nextComment() {
+  if (!inCall || !waitingRoom.length || !replyDone || pendingUtterances || (state !== "idle" && state !== "listening")) return;
+  const text = waitingRoom.shift();
+  countWaiting();
+  sendUserMessage(text);
+}
+if (LIVE) {
+  document.body.classList.add("show");
+  document.querySelector(".tile.medusa .tag .muted").textContent = "· AI character";
+  document.querySelector(".call-label").textContent = "Start the show";
+  setInterval(nextComment, 500);
+  document.addEventListener("visibilitychange", () => !document.hidden && inCall && keepAwake());
+  $("liveHide").addEventListener("click", () => showHostBar(false));
+  $("liveStop").addEventListener("click", interruptAndListen);
+  $("liveForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    // "Maria: how old are you?" pasted in one go works too
+    const pasted = $("liveWho").value.trim() ? null : $("liveAsk").value.match(/^@?([\w .'-]{2,30}):\s+(.+)$/s);
+    const who = (pasted ? pasted[1] : $("liveWho").value).replace(/[^\p{L}\p{N} .'_-]/gu, "").trim();
+    const what = (pasted ? pasted[2] : $("liveAsk").value).trim();
+    if (!what) return;
+    waitingRoom.push(who ? `${who} asks: ${what}` : what);
+    $("liveWho").value = $("liveAsk").value = "";
+    $("liveAsk").focus();
+    countWaiting();
+    nextComment();
+  });
+}
+
 showMood();
 setState("idle");
-statusEl.textContent = "Tap “Call Medusa” to begin";
+const BEGIN = LIVE ? "Tap “Start the show” when you're ready" : "Tap “Call Medusa” to begin";
+statusEl.textContent = BEGIN;

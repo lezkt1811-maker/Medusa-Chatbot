@@ -61,7 +61,8 @@ export default {
     const { pathname } = new URL(request.url);
     const gemini = !!env.GEMINI_API_KEY && !NO_FREE_GEMINI.has(request.cf?.country);
     if (pathname === "/api/health") {
-      return json({ ok: true, brain: gemini ? "gemini" : "cloudflare", stt: true, tts: !resting(VOICE_MODEL) && (await lettersUsed(env)) < VOICE_LETTERS_A_DAY });
+      const left = resting(VOICE_MODEL) ? 0 : Math.max(0, VOICE_LETTERS_A_DAY - (await lettersUsed(env)));
+      return json({ ok: true, brain: gemini ? "gemini" : "cloudflare", stt: true, tts: left > 0, voiceLeft: Math.round((100 * left) / VOICE_LETTERS_A_DAY) });
     }
     if (request.method !== "POST") return json({ error: "Not found" }, 404);
     if (!ORIGINS.includes(origin)) return json({ error: "Medusa only answers on her own pages." }, 403);
