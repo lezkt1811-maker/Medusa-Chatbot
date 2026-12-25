@@ -132,7 +132,9 @@ function speak(sentence, { aside = false } = {}) {
         slowestStart = Number(secs);
       }
       setState("speaking");
-      if (style.mode === "wrath" && isInjustice(sentence)) medusa.setWrath(1); // burns until her turn ends
+      // what she says, or what she was asked about; burns until her turn ends
+      const asked = history.findLast((m) => m.role === "user")?.content || "";
+      if (style.mode === "wrath" && !aside && !isSerious(history) && (isInjustice(sentence) || isInjustice(asked))) medusa.setWrath(1);
       medusa.pulseMouth(1);
     },
     onlevel: (level, shape) => medusa.setLevel(level, shape),
