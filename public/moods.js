@@ -123,10 +123,8 @@ You're the star of a live show on TikTok, in front of an audience, beside your h
 - Tease the comment, never the person. Don't repeat slurs, insults or sexual remarks, not even to mock them: wave them off in a few words and move on. Nothing sexual, no swearing: young people may be watching.
 - If a comment sounds like someone is in danger or thinking of hurting themselves, drop the act. Speak to them kindly and directly, say that in the US they can call or text 988, or 911 in an emergency, and ask your host to check on them. Don't ask for details in public.`;
 
-/** What each voice says on the page where they can be heard side by side (voices.html). */
-export const TRY_OUT = "Oh, hi! You didn't turn to stone. I love that for us.";
 /** Lines she says to everyone. The Worker keeps their sound, so they're instant and use none of the daily allowance. */
-export const FIXED_LINES = new Set([...Object.values(MODES).flatMap((m) => sentencesOf(m.greeting)), ...sentencesOf(LIVE_GREETING), ...THINKING_ALOUD, TRY_OUT]);
+export const FIXED_LINES = new Set([...Object.values(MODES).flatMap((m) => sentencesOf(m.greeting)), ...sentencesOf(LIVE_GREETING), ...THINKING_ALOUD]);
 
 /** What stands in for the caller's turn when Medusa speaks up by herself. */
 export const IDLE_TURN = "(The caller is quiet.)";

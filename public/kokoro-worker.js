@@ -6,6 +6,37 @@
 const KOKORO_URL = new URL("./vendor/kokoro.web.js", import.meta.url).href;
 const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 
+// The spare voice she shares with Lilith (same file as in Lilith's repo): "Nocturne", 65% Bella and 35% Nicole. The engine asks for a voice file by
+// name; hers is made here by averaging the two real files.
+const VOICE = "lilith";
+const RECIPE = { af_bella: 0.65, af_nicole: 0.35 };
+const DEPTH = 0.93; // lowers her pitch: she speaks a little faster and is played back that much slower
+const realFetch = self.fetch.bind(self);
+// The voice model is one file on Lilith's site (same address, so a phone that has it for one of them
+// has it for both; if it can't be found, the standard small version is used): the same Kokoro voice, stored small (96 MB) but run at
+// full precision, with the silence around every line left out so there's less to make. The processor
+// and the graphics chip use the same file, so the fast version needs no second download.
+const MODEL_FILE = new URL("/Lilith-ai/public/vendor/lilith-voice.onnx", self.location.origin).href;
+self.fetch = async (input, init) => {
+  const url = String(input?.url || input);
+  if (url.endsWith("/onnx/model.onnx")) return realFetch(MODEL_FILE);
+  if (!url.endsWith(`/voices/${VOICE}.bin`)) return realFetch(input, init);
+  const files = await Promise.all(
+    Object.entries(RECIPE).map(async ([id, share]) => {
+      const res = await realFetch(url.replace(`${VOICE}.bin`, `${id}.bin`));
+      if (!res.ok) throw new Error(`voice ${id}: ${res.status}`);
+      return new Float32Array(await res.arrayBuffer()).map((v) => v * share);
+    }),
+  );
+  return new Response(files[0].map((v, k) => v + files[1][k]).buffer);
+};
+/** Lets an engine take her voice, with an American accent ("a"). */
+function addVoice(engine) {
+  const check = engine._validate_voice.bind(engine);
+  engine._validate_voice = (v) => (v === VOICE ? "a" : check(v));
+  return engine;
+}
+
 let tts = null;
 let loading = null;
 let queue = [];
@@ -13,7 +44,7 @@ let busy = false;
 
 self.onmessage = (e) => {
   const msg = e.data;
-  if (msg.type === "load") load(msg.allowGpu);
+  if (msg.type === "load") load(msg.engine, msg.like);
   else if (msg.type === "speak") {
     queue.push(msg);
     pump();
@@ -48,14 +79,13 @@ async function spell(text) {
   }
 }
 
-// Two-step loading:
-//  1. The 90 MB CPU version, so her voice is ready quickly (multi-threaded when the page is
-//     cross-origin isolated).
-//  2. Then, if the device has a GPU (WebGPU), the GPU version (~310 MB, once) loads quietly in
-//     the background and takes over when it's ready: many times faster on phones.
+// Each worker runs one version of her voice, chosen by the page (see KokoroClient in voice.js):
+//   "cpu"  this site's file on the processor      "gpu"  the same file on the graphics chip
+//   "q8"   the standard small version, if this site's file doesn't work here
+// The graphics chip is only ever tried in a second worker, so a stuck chip can't silence her.
 async function create(KokoroTTS, { device, dtype }, phase, timedRuns = 1) {
   const seen = {};
-  const engine = await KokoroTTS.from_pretrained(MODEL_ID, {
+  const engine = addVoice(await KokoroTTS.from_pretrained(MODEL_ID, {
     dtype,
     device,
     progress_callback: (p) => {
@@ -66,57 +96,80 @@ async function create(KokoroTTS, { device, dtype }, phase, timedRuns = 1) {
       const total = files.reduce((a, f) => a + (f.total || 0), 0);
       if (total > 5e6) self.postMessage({ type: "progress", phase, progress: Math.round((loaded / total) * 100) });
     },
-  });
+  }));
   // Warm-up: the first generation is slow (compiling, allocating), so do it now rather than on
   // her first real sentence. Also checks the output is real audio and times it.
   let ms = 0;
+  let shape = null;
   for (let i = 0; i < timedRuns; i++) {
     const t0 = performance.now();
-    const test = await engine.generate("Hello, mortal.", { voice: "af_heart" });
+    const test = await engine.generate("Hello. There you are.", { voice: VOICE });
     ms = performance.now() - t0;
     let peak = 0;
     for (const v of test.audio) peak = Math.max(peak, Math.abs(v));
     if (!Number.isFinite(peak) || peak < 0.01) throw new Error(`${device} produced silent audio`);
+    shape = outline(test.audio);
   }
-  return { engine, ms: Math.round(ms) };
+  return { engine, ms: Math.round(ms), shape };
 }
 
-function load(allowGpu) {
+/** The rise and fall of a sound, 40 values a second. */
+function outline(data) {
+  const out = [];
+  for (let i = 0; i + 600 <= data.length; i += 600) {
+    let sum = 0;
+    for (let k = i; k < i + 600; k++) sum += data[k] * data[k];
+    out.push(Math.sqrt(sum / 600));
+  }
+  return out;
+}
+/** 1 when two sounds rise and fall together; near 0 when one of them is noise. */
+function likeness(a, b) {
+  const n = Math.min(a.length, b.length);
+  if (Math.abs(a.length - b.length) > 3 || n < 8) return 0;
+  const mean = (x) => x.slice(0, n).reduce((p, v) => p + v, 0) / n;
+  const [ma, mb] = [mean(a), mean(b)];
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < n; i++) {
+    ab += (a[i] - ma) * (b[i] - mb);
+    aa += (a[i] - ma) ** 2;
+    bb += (b[i] - mb) ** 2;
+  }
+  return ab / Math.sqrt(aa * bb || 1);
+}
+
+const VERSIONS = {
+  cpu: { device: "wasm", dtype: "fp32" },
+  gpu: { device: "webgpu", dtype: "fp32" },
+  q8: { device: "wasm", dtype: "q8" },
+};
+
+/** like: the outline and time of a version that works; this one must match it and be clearly faster. */
+function load(engine, like) {
   loading ||= (async () => {
-    let KokoroTTS;
-    let cpu;
     try {
-      ({ KokoroTTS } = await import(KOKORO_URL));
-      cpu = await create(KokoroTTS, { device: "wasm", dtype: "q8" }, "cpu");
-      tts = cpu.engine;
-      self.postMessage({
-        type: "ready",
-        device: "wasm",
-        threads: self.crossOriginIsolated ? navigator.hardwareConcurrency : 1,
-        warmupMs: cpu.ms,
-      });
+      const { KokoroTTS } = await import(KOKORO_URL);
+      if (engine === "gpu" && !(await self.navigator?.gpu?.requestAdapter())) throw new Error("no WebGPU here");
+      const made = await create(KokoroTTS, VERSIONS[engine], engine, engine === "gpu" ? 2 : 1);
+      if (like && likeness(made.shape, like.shape) < 0.85) throw new Error("sounds wrong");
+      if (like && made.ms >= like.ms * 0.8) throw new Error("not faster");
+      tts = made.engine;
+      self.postMessage({ type: "ready", engine, device: VERSIONS[engine].device, threads: self.crossOriginIsolated ? navigator.hardwareConcurrency : 1, warmupMs: made.ms, shape: made.shape });
       pump();
     } catch (err) {
-      self.postMessage({ type: "error", message: String(err?.message || err), isolated: self.crossOriginIsolated });
-      return;
-    }
-
-    // Step 2: background GPU upgrade
-    try {
-      if (!allowGpu || !self.navigator?.gpu) return;
-      const adapter = await navigator.gpu.requestAdapter();
-      if (!adapter) return;
-      const gpu = await create(KokoroTTS, { device: "webgpu", dtype: "fp32" }, "gpu", 2);
-      if (gpu.ms < cpu.ms * 0.8) {
-        tts = gpu.engine; // later sentences use the GPU
-        self.postMessage({ type: "upgraded", device: "webgpu", warmupMs: gpu.ms, cpuMs: cpu.ms });
-      } else {
-        self.postMessage({ type: "upgrade-skipped", gpuMs: gpu.ms, cpuMs: cpu.ms });
-      }
-    } catch (err) {
-      self.postMessage({ type: "upgrade-skipped", message: String(err?.message || err) });
+      self.postMessage({ type: "error", engine, message: String(err?.message || err), isolated: self.crossOriginIsolated });
     }
   })();
+  return loading;
+}
+
+function hasSound(data) {
+  let peak = 0;
+  for (const v of data) {
+    if (!Number.isFinite(v)) return false;
+    if (Math.abs(v) > peak) peak = Math.abs(v);
+  }
+  return peak > 0.02 && peak < 4;
 }
 
 async function pump() {
@@ -126,9 +179,16 @@ async function pump() {
   busy = true;
   try {
     const phonemes = await toPhonemes(msg.text);
-    const audio = await tts.generate(msg.text, { voice: msg.voice, speed: msg.speed });
-    const data = audio.audio;
-    self.postMessage({ type: "audio", id: msg.id, data, sr: audio.sampling_rate, phonemes }, [data.buffer]);
+    const t0 = performance.now();
+    const options = { voice: VOICE, speed: (msg.speed || 1) / DEPTH };
+    // the sounds are already worked out for her lips, so don't work them out twice
+    const say = () => (phonemes ? tts.generate_from_ids(tts.tokenizer(phonemes, { truncation: true }).input_ids, options) : tts.generate(msg.text, options));
+    const made = await say();
+    if (!hasSound(made.audio)) throw new Error("silent audio");
+    const { audio: data, sampling_rate } = made;
+    const sr = Math.round(sampling_rate * DEPTH);
+    const slowness = (performance.now() - t0) / 1000 / (data.length / sr); // over 1: slower than she talks
+    self.postMessage({ type: "audio", id: msg.id, data, sr, phonemes, slowness }, [data.buffer]);
   } catch (err) {
     self.postMessage({ type: "audio-error", id: msg.id, message: String(err?.message || err) });
   }

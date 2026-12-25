@@ -1,13 +1,9 @@
-// Medusa's voice. Only natural-sounding neural voices; never the browser's robotic voice.
-//  1. Instant voice from Medusa's own server (fast, no key). Always first choice.
-//  2. Groq's Orpheus voices, with the visitor's own free key, only if the server's voice is
-//     used up when the call starts (Groq's free limit runs out within minutes).
-//  3. Kokoro (free, no key): an open-source neural voice that runs inside the browser (slower).
-//     Default voice "Heart": smooth and warm.
-// The voice is chosen when a call starts and never changes during it. If it fails for a sentence,
-// that sentence is shown as a caption and she carries on in the same voice.
-// If her voice is still downloading, she waits for it. If it can't load at all, she shows
-// captions instead of speaking.
+// Medusa's voice: "Luna", the same one Lilith has. It's made by her own server (Cloudflare's free
+// allowance), so the phone only plays it and she answers fast.
+// When the day's free amount is used up, new calls use "Nocturne", the same spare voice Lilith has,
+// made on the visitor's own device by kokoro-worker.js (slower). A call keeps the voice it started
+// with: if a sentence fails, it's shown as a caption and she carries on in the same voice.
+// There are no other voices to choose from.
 //
 // speak(sentence, { onstart, onend, onlevel, onprogress }) queues one sentence; sentences play in order.
 // onlevel(0..1, { wide, round }) reports mouth shapes about 60×/s so her lips follow the sound.
@@ -16,10 +12,7 @@ import { sayable } from "./say.js";
 import { makeTrack } from "./lips.js";
 
 const CLOUD_KEY_STORE = "medusa.groqKey";
-const CLOUD_VOICE_STORE = "medusa.groqVoice";
-const CLOUD_MODEL = "canopylabs/orpheus-v1-english";
-const CLOUD_MAX_CHARS = 195; // Groq accepts up to 200 characters per request
-export const DEFAULT_VOICE_ID = "hannah";
+const CLOUD_MAX_CHARS = 195; // longer sentences are sent in pieces, so she starts sooner
 
 let memory = {};
 const store = {
@@ -39,105 +32,156 @@ const store = {
 };
 export const getCloudKey = () => store.get(CLOUD_KEY_STORE);
 export const setCloudKey = (v) => store.set(CLOUD_KEY_STORE, (v || "").trim());
-export const getVoiceId = () => {
-  const id = store.get(CLOUD_VOICE_STORE);
-  return [...CLOUD_VOICES, ...MORE_VOICES].some((v) => v.id === id) ? id : DEFAULT_VOICE_ID; // a voice that was taken out
-};
-export const setVoiceId = (v) => store.set(CLOUD_VOICE_STORE, (v || "").trim());
-// Instant voices (Groq Orpheus): the smooth female voices.
-export const CLOUD_VOICES = [
-  { id: "hannah", label: "Hannah (smooth, warm)" },
-  { id: "autumn", label: "Autumn (soft, sultry)" },
-  { id: "diana", label: "Diana (confident, sassy)" },
-];
-// Katy's rule: never a British accent, in any list.
-// More voices from her own server. Groq doesn't have these.
-export const MORE_VOICES = [
-  { id: "helena", label: "Helena", about: "Warm, with a rasp" },
-  { id: "juno", label: "Juno", about: "Melodic and breathy" },
-  { id: "cora", label: "Cora", about: "Smooth and melodic" },
-  { id: "janus", label: "Janus", about: "Southern and smooth" },
-  { id: "theia", label: "Theia", about: "Australian, expressive" },
-  { id: "delia", label: "Delia", about: "Young, playful and breathy" },
-  { id: "ophelia", label: "Ophelia", about: "Lively and expressive" },
-];
-// How deep she sounds: played back a little slower, which also lowers the pitch.
-export const DEPTHS = [
-  { id: "1", label: "As is" },
-  { id: "0.93", label: "Deeper" },
-  { id: "0.87", label: "Deepest" },
-];
-const DEPTH_STORE = "medusa.depth";
-export const getDepth = () => (DEPTHS.some((d) => d.id === store.get(DEPTH_STORE)) ? store.get(DEPTH_STORE) : "1");
-export const setDepth = (v) => store.set(DEPTH_STORE, v === "1" ? "" : v);
+const PACE = 1.14;
+// (The names below start with "lilith" because both of them live at the same address: what one learns
+// about this device, the other knows too.)
+// Which version of her voice this device uses: "" the ordinary one, "gpu" the graphics chip (it has
+// proved itself here), "q8" the standard small one. See kokoro-worker.js.
+// If the page died while the graphics chip was in use or being tried, don't try it again.
+const ENGINE = "lilith.engine";
+const NO_GPU = "lilith.noGpu";
+if (store.get("lilith.gpuTrying")) {
+  store.set("lilith.gpuTrying", "");
+  store.set(NO_GPU, "1");
+  if (store.get(ENGINE) === "gpu") store.set(ENGINE, "");
+}
 
-// ---------------- Kokoro (free, in-browser) ----------------
-export const KOKORO_VOICES = [
-  { id: "af_heart", label: "Heart ❤️ (smooth, warm)" },
-  { id: "af_bella", label: "Bella 🔥 (sultry)" },
-  { id: "af_nicole", label: "Nicole 🎧 (soft whisper)" },
-];
-const KOKORO_VOICE_STORE = "medusa.kokoroVoice2"; // new key so everyone starts on the smooth default
-export const getKokoroVoice = () => (KOKORO_VOICES.some((v) => v.id === store.get(KOKORO_VOICE_STORE)) ? store.get(KOKORO_VOICE_STORE) : "af_heart");
-export const setKokoroVoice = (v) => store.set(KOKORO_VOICE_STORE, v);
-const KOKORO_SPEED = 1.0;
+// ---------------- the engine (runs in kokoro-worker.js) ----------------
+const TRIAL_MS = 60000; // the graphics chip gets this long to prove itself
+/** How long a line may take before that version of her voice counts as stuck. */
+const patience = (engine, text) => (engine === "gpu" ? 6000 : 12000) + text.length * (engine === "gpu" ? 30 : 160);
 
 class KokoroClient {
   constructor() {
-    this.worker = null;
-    this.ready = false;
-    this.failed = false;
-    this.pending = new Map();
     this.made = new Map(); // sentences prepared ahead of time
     this.done = new Set(); // the ones that are finished
-    this.busy = false;
+    this.busy = false; // a call is on
+    this.worker = null;
+    this.engine = "";
+    this.ready = false;
+    this.failed = false;
+    this.pending = new Map(); // lines being made, oldest first: id -> { text, speed, resolve, reject }
     this.nextId = 1;
-    this.onstatus = null; // ({ type: "progress"|"ready"|"error", progress?, message? })
+    this.onstatus = null; // ({ type: "progress"|"ready"|"faster"|"rescue"|"error", progress?, message? })
     this.readyPromise = new Promise((resolve, reject) => {
       this.resolveReady = resolve;
       this.rejectReady = reject;
     });
     this.readyPromise.catch(() => {});
   }
-  /** Starts the helper thread (small); load() then downloads the voice itself (big). */
-  startWorker() {
-    if (this.worker || this.failed) return;
+  makeWorker() {
+    return new Worker(new URL("./kokoro-worker.js" + new URL(import.meta.url).search, import.meta.url), { type: "module" });
+  }
+  /** Downloads her voice and gets it ready. */
+  load() {
+    if (!this.worker && !this.failed) this.start(store.get(ENGINE) || "cpu");
+  }
+  start(engine) {
+    this.engine = engine;
+    this.ready = false;
+    if (engine === "gpu") store.set("lilith.gpuTrying", "1");
     try {
-      this.worker = new Worker(new URL("./kokoro-worker.js", import.meta.url), { type: "module" });
+      this.use(this.makeWorker());
     } catch (err) {
-      this.fail(String(err));
-      return;
+      return this.fail(String(err));
     }
-    this.worker.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === "ready") {
-        this.ready = true;
-        this.resolveReady();
-        this.onstatus?.(m);
-      } else if (m.type === "progress" || m.type === "upgraded" || m.type === "upgrade-skipped") {
-        this.onstatus?.(m);
-      } else if (m.type === "error") {
-        this.fail(m.message, m);
-      } else if (m.type === "audio" || m.type === "audio-error" || m.type === "phonemes") {
-        const p = this.pending.get(m.id);
-        if (!p) return; // cancelled
-        this.pending.delete(m.id);
-        m.type === "audio-error" ? p.reject(new Error(m.message)) : p.resolve(m);
+    this.worker.postMessage({ type: "load", engine });
+    if (engine === "gpu") this.starting = setTimeout(() => this.rescue("took too long to start"), TRIAL_MS);
+  }
+  use(worker) {
+    this.worker = worker;
+    worker.onmessage = (e) => worker === this.worker && this.hear(e.data);
+    worker.onerror = (e) => worker === this.worker && this.rescue(e.message || "voice worker failed");
+  }
+  hear(m) {
+    if (m.type === "ready") {
+      clearTimeout(this.starting);
+      this.ready = true;
+      store.set("lilith.gpuTrying", "");
+      store.set("lilith.voiceSaved", "1");
+      this.resolveReady();
+      this.resend();
+      this.onstatus?.(m);
+      if (m.engine === "cpu") this.tryFaster(m);
+    } else if (m.type === "progress") this.onstatus?.(m);
+    else if (m.type === "error") this.rescue(m.message, m);
+    else if (m.type === "audio-error") this.pending.has(m.id) && this.rescue(m.message);
+    else if (m.type === "audio") {
+      const p = this.pending.get(m.id);
+      this.pending.delete(m.id);
+      this.watch();
+      if (!p) return; // cancelled
+      if (!this.pending.size) this.onbusy?.(false);
+      p.resolve(m);
+      this.settle();
+    }
+  }
+  /** Gives up on a version of her voice that is stuck or broken, and says the same lines with the next one. */
+  rescue(why, extra = {}) {
+    clearTimeout(this.starting);
+    clearTimeout(this.stuck);
+    console.warn(`voice: ${this.engine} version stopped (${why})`);
+    store.set("lilith.gpuTrying", "");
+    this.worker?.terminate();
+    const next = { gpu: "cpu", cpu: "q8" }[this.engine];
+    if (this.engine === "gpu") store.set(NO_GPU, "1");
+    if (!next) return this.fail(why, extra);
+    store.set(ENGINE, next === "cpu" ? "" : next);
+    this.trial?.terminate();
+    this.trial = null;
+    this.onstatus?.({ type: "rescue", message: why });
+    this.start(next);
+  }
+  /** Tries the graphics chip on the side, where it can't get in her way. */
+  tryFaster({ shape, warmupMs }) {
+    const small = navigator.deviceMemory && navigator.deviceMemory < 4; // not enough room for both versions
+    if (this.trial || !navigator.gpu || small || !shape || store.get(NO_GPU)) return;
+    if (this.inCall?.()) return void (this.laterTrial = { shape, warmupMs }); // not while she's talking to someone
+    store.set("lilith.gpuTrying", "1");
+    const trial = (this.trial = this.makeWorker());
+    const done = (why) => {
+      clearTimeout(timer);
+      store.set("lilith.gpuTrying", "");
+      if (!why) return;
+      store.set(NO_GPU, "1");
+      trial.terminate();
+      if (this.trial === trial) this.trial = null;
+      console.info("graphics chip not used:", why);
+    };
+    const timer = setTimeout(() => done("took too long"), TRIAL_MS);
+    trial.onerror = (e) => done(e.message || "failed");
+    trial.onmessage = ({ data: m }) => {
+      if (m.type === "error") done(m.message);
+      else if (m.type === "ready") {
+        done();
+        this.better = { worker: trial, ms: m.warmupMs };
+        this.settle();
       }
     };
-    this.worker.onerror = (e) => this.fail(e.message || "voice worker failed");
+    trial.postMessage({ type: "load", engine: "gpu", like: { shape, ms: warmupMs } });
   }
-  load() {
-    this.startWorker();
-    if (this.loading || !this.worker) return;
-    this.loading = true;
-    // The big GPU model downloads in the background unless the visitor asked to save data.
-    this.worker.postMessage({ type: "load", allowGpu: !navigator.connection?.saveData });
+  /** Between lines: move over to the faster version, if it passed. */
+  settle() {
+    if (!this.better || this.pending.size) return;
+    this.worker.terminate();
+    this.engine = "gpu";
+    this.use(this.better.worker);
+    store.set(ENGINE, "gpu");
+    this.onstatus?.({ type: "faster", warmupMs: this.better.ms });
+    this.better = this.trial = null;
+  }
+  callEnded() {
+    const t = this.laterTrial;
+    this.laterTrial = null;
+    if (t && this.engine === "cpu" && this.ready) this.tryFaster(t);
   }
   fail(message, extra = {}) {
     this.failed = true;
     this.ready = false;
     this.rejectReady(new Error(message));
+    for (const p of this.pending.values()) p.reject(new Error(message));
+    this.pending.clear();
+    this.onbusy?.(false);
     this.onstatus?.({ ...extra, type: "error", message });
   }
   /** Resolves when the voice is ready (waits while it downloads). */
@@ -145,41 +189,59 @@ class KokoroClient {
     this.load();
     return this.readyPromise;
   }
-  /** The speech sounds in a sentence, for lip-sync when another voice is speaking. */
-  phonemes(text) {
-    this.startWorker();
-    if (!this.worker) return Promise.resolve("");
-    return new Promise((resolve, reject) => {
-      const id = this.nextId++;
-      this.pending.set(id, { resolve: (m) => resolve(m.phonemes), reject });
-      this.worker.postMessage({ type: "phonemes", id, text });
-    });
-  }
   /** Makes these sentences ahead of time, so they can be said the moment they're needed. */
   async prepare(sentences) {
     await this.whenReady();
     for (const text of sentences) {
       if (this.busy) return; // a call is on: her real words come first
-      const key = getKokoroVoice() + "|" + text;
-      if (this.made.has(key)) continue;
+      if (this.made.has(text)) continue;
       const job = this.generate(text); // shared if she needs it before it's finished
-      this.made.set(key, job);
-      await job.then(() => this.done.add(key)).catch(() => this.made.delete(key));
+      this.made.set(text, job);
+      await job.then(() => this.done.add(text)).catch(() => this.made.delete(text));
     }
   }
-  generate(text) {
-    const made = this.made.get(getKokoroVoice() + "|" + text);
-    if (made) return made;
+  generate(text, speed = PACE) {
+    if (this.made.has(text)) return this.made.get(text);
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
-      this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ type: "speak", id, text, voice: getKokoroVoice(), speed: KOKORO_SPEED });
+      this.pending.set(id, { text, speed, resolve, reject });
+      this.onbusy?.(true);
+      if (!this.ready) return; // sent when this version is ready
+      this.worker.postMessage({ type: "speak", id, text, speed });
+      if (this.pending.size === 1) this.watch();
     });
   }
+  resend() {
+    for (const [id, { text, speed }] of this.pending) this.worker.postMessage({ type: "speak", id, text, speed });
+    this.watch();
+  }
+  /** Watches the line being made now. */
+  watch() {
+    clearTimeout(this.stuck);
+    const [line] = this.pending.values();
+    if (line && this.ready) this.stuck = setTimeout(() => this.rescue("a line never came"), patience(this.engine, line.text));
+  }
+  /** The speech sounds in a sentence, for her lips when her server makes the sound. Needs no voice download. */
+  phonemes(text) {
+    try {
+      this.speller ||= Object.assign(this.makeWorker(), { waiting: new Map() });
+      const { speller } = this;
+      speller.onmessage = ({ data: m }) => speller.waiting.get(m.id)?.(m.phonemes || "");
+      return new Promise((resolve) => {
+        const id = this.nextId++;
+        speller.waiting.set(id, (p) => (speller.waiting.delete(id), resolve(p)));
+        speller.postMessage({ type: "phonemes", id, text });
+      });
+    } catch {
+      return Promise.resolve("");
+    }
+  }
   cancel() {
+    clearTimeout(this.stuck);
     this.worker?.postMessage({ type: "cancel" });
     for (const p of this.pending.values()) p.reject(new DOMException("aborted", "AbortError"));
     this.pending.clear();
+    this.onbusy?.(false);
   }
 }
 
@@ -187,14 +249,15 @@ export class Voice {
   constructor() {
     this.queue = [];
     this.playing = null;
-    this.mode = "kokoro"; // "cloud-server" | "cloud-direct" | "kokoro"
+    this.mode = "kokoro"; // "cloud-server" | "kokoro"
     this.ctx = null;
     this.analyser = null;
     this.levelBuf = null;
     this.onError = null;
     this.timers = new Set();
-    this.lines = new Map(); // "voice|text" -> sound of a line fetched ahead of time (null until it arrives)
+    this.lines = new Map(); // text -> sound of a line fetched ahead of time (null until it arrives)
     this.kokoro = new KokoroClient();
+    this.kokoro.inCall = () => this.kokoro.busy;
   }
 
   /** Start downloading the free voice in the background. onstatus gets progress/ready/error. */
@@ -210,25 +273,24 @@ export class Voice {
 
   /** Fetches the server voice's fixed lines ahead of time. */
   fetchLines(sentences, url) {
-    const voice = getVoiceId();
     for (const text of sentences.map((s) => sayable(s.trim()))) {
-      const key = `${voice}|${text}`;
-      if (this.lines.has(key)) continue;
-      this.lines.set(key, null);
-      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, voice }) })
+      if (this.lines.has(text)) continue;
+      this.lines.set(text, null);
+      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) })
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
-        .then((sound) => this.lines.set(key, sound))
-        .catch(() => this.lines.delete(key)); // she'll ask again when she needs it
+        .then((sound) => this.lines.set(text, sound))
+        .catch(() => this.lines.delete(text)); // she'll ask again when she needs it
     }
   }
 
   /** True if this line is already made and can be said instantly. */
   isPrepared(sentence) {
-    if (this.mode === "cloud-server") return !!this.lines.get(`${getVoiceId()}|${sayable(sentence.trim())}`);
-    return this.mode === "kokoro" && this.kokoro.done.has(getKokoroVoice() + "|" + sayable(sentence.trim()));
+    if (this.mode === "cloud-server") return !!this.lines.get(sayable(sentence.trim()));
+    return this.kokoro.done.has(sayable(sentence.trim()));
   }
   set inCall(on) {
     this.kokoro.busy = on;
+    if (!on) this.kokoro.callEnded();
   }
 
   /** True while a sentence can actually be heard. */
@@ -240,10 +302,10 @@ export class Voice {
     return this.mode !== "kokoro" || this.kokoro.ready;
   }
 
-  /** Decide which engine to use for the whole call: the server's voice, the visitor's own Groq key, or Kokoro. */
+  /** Decide which engine to use for the whole call: the server's, or the one made on this device. */
   configure({ serverTts = false, ttsUrl = "api/tts" } = {}) {
     this.ttsUrl = ttsUrl;
-    this.mode = serverTts ? "cloud-server" : getCloudKey() ? "cloud-direct" : "kokoro";
+    this.mode = serverTts ? "cloud-server" : "kokoro";
   }
 
   /** Must be called from a click/tap so audio is allowed to play. */
@@ -358,51 +420,51 @@ export class Voice {
     this.timers.add(t).add(tick);
   }
 
-  // ---------------- Kokoro ----------------
+  // ---------------- The spare voice ----------------
+  /** Every line comes with about a second of silence around it. Cut it, so she starts and answers sooner. */
+  trimmed(data, rate) {
+    let peak = 0;
+    for (const v of data) peak = Math.max(peak, Math.abs(v));
+    let from = 0;
+    let to = data.length - 1;
+    while (from < to && Math.abs(data[from]) < peak * 0.03) from++;
+    while (to > from && Math.abs(data[to]) < peak * 0.02) to--;
+    from = Math.max(0, from - Math.round(rate * 0.04));
+    to = Math.min(data.length, to + Math.round(rate * 0.09));
+    const buffer = this.ctx.createBuffer(1, Math.max(1, to - from), rate);
+    buffer.copyToChannel(data.subarray(from, to), 0);
+    return buffer;
+  }
+
   async kokoroAudio(text) {
     await this.kokoro.whenReady(); // waits while the voice downloads
     const { data, sr, phonemes } = await this.kokoro.generate(text);
-    const buffer = this.ctx.createBuffer(1, data.length, sr);
-    buffer.copyToChannel(data, 0);
+    const buffer = this.trimmed(data, sr);
     buffer.phonemes = phonemes || "";
     return buffer;
   }
 
-  // ---------------- Instant cloud voice (Groq Orpheus) ----------------
+  // ---------------- The fast voice ----------------
   /** One more try after a hiccup, so a bad moment on the network doesn't cost her a sentence. */
   async cloudAudio(text, signal) {
     try {
       return await this.fetchCloud(text, signal);
     } catch (err) {
-      if (signal.aborted || err.usedUp || err.status === 401) throw err;
+      if (signal.aborted || err.usedUp) throw err;
       await new Promise((r) => setTimeout(r, 350));
       if (signal.aborted) throw err;
       return this.fetchCloud(text, signal);
     }
   }
   async fetchCloud(text, signal) {
-    const voice = getVoiceId();
-    const line = this.mode === "cloud-server" && this.lines.get(`${voice}|${text}`);
+    const line = this.lines.get(text);
     if (line) return this.ctx.decodeAudioData(line.slice(0)); // decoding empties the copy it's given
     let res;
     try {
-      res =
-        this.mode === "cloud-server"
-          ? await fetch(this.ttsUrl, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text, voice }),
-              signal,
-            })
-          : await fetch("https://api.groq.com/openai/v1/audio/speech", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Authorization: `Bearer ${getCloudKey()}` },
-              body: JSON.stringify({ model: CLOUD_MODEL, voice: CLOUD_VOICES.some((v) => v.id === voice) ? voice : DEFAULT_VOICE_ID, input: text, response_format: "wav" }),
-              signal,
-            });
+      res = await fetch(this.ttsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }), signal });
     } catch (err) {
       if (signal.aborted) throw err;
-      const e = new Error("Couldn't reach the instant voice from this page");
+      const e = new Error("Couldn't reach her voice");
       e.status = 0;
       throw e;
     }
@@ -411,11 +473,7 @@ export class Voice {
       try {
         detail = (await res.json())?.error?.message || "";
       } catch {}
-      let message = `Instant voice error ${res.status}`;
-      if (res.status === 401) message = "The Groq key was rejected";
-      else if (res.status === 429) message = "Her voice needs a moment";
-      else if (/terms/i.test(detail)) message = "Accept the Orpheus voice terms in your Groq console first";
-      const e = new Error(message);
+      const e = new Error("Her voice needs a moment");
       e.status = res.status;
       e.usedUp = /used up/i.test(detail); // today's free amount is gone
       throw e;
@@ -454,8 +512,6 @@ export class Voice {
 
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
-    const rate = (item.rate = item.engine === "cloud" ? Number(getDepth()) : 1);
-    source.playbackRate.value = rate;
     source.connect(this.analyser);
     item.source = source;
     source.onended = () => {
@@ -468,7 +524,7 @@ export class Voice {
     item.cb.onstart?.();
     source.start();
     item.startedAt = this.ctx.currentTime;
-    item.duration = buffer.duration / rate;
+    item.duration = buffer.duration;
     this.trackLevel(item);
   }
 
@@ -496,7 +552,7 @@ export class Voice {
     const tick = () => {
       if (this.playing !== item) return;
       if (item.track) {
-        const now = (this.ctx.currentTime - item.startedAt - delay) * item.rate;
+        const now = this.ctx.currentTime - item.startedAt - delay;
         const { jaw, tongue, ...shape } = item.track.at(now);
         item.cb.onprogress?.(item.track.progress(now));
         item.cb.onlevel?.(jaw, { ...shape, tongueUp: tongue, synced: true });

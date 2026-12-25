@@ -124,18 +124,17 @@
     <form id="keyForm" method="dialog">
       <h2>🐍 Wake Medusa</h2>
       <p class="anthropic-field">This page runs entirely in your browser, so Medusa needs a <strong>free Groq API key</strong> to think and speak. No credit card, no cost.</p>
-      <p class="server-field">Medusa is <strong>free, no key needed</strong>. Just close this and call her. Adding your own free Groq key is optional: it's a spare, for when today's shared free limit has run out. She keeps one voice for the whole call.</p>
+      <p class="server-field">Medusa is <strong>free, no key needed</strong>. Just close this and call her. Adding your own free Groq key is optional: it's a spare, for when today's shared free limit has run out. It doesn't change her voice.</p>
       <label class="field-label" for="cloudInput">🐍 Groq API key <span class="req">free · no credit card</span></label>
       <input id="cloudInput" type="password" placeholder="Paste your free Groq key (gsk_…)" autocomplete="off" spellcheck="false" />
-      <p class="fine">Get one free at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (sign in, Create API Key). Then open the <a href="https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english" target="_blank" rel="noopener">Orpheus voice in the playground</a> once and accept its terms. Free keys have daily limits; if she runs out, try again later.</p>
+      <p class="fine">Get one free at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (sign in, Create API Key). Free keys have daily limits; if she runs out, try again later.</p>
       <div class="anthropic-field">
         <label class="field-label" for="keyInput">Anthropic API key <span class="opt">optional · paid</span></label>
         <input id="keyInput" type="password" placeholder="sk-ant-... (optional)" autocomplete="off" spellcheck="false" />
         <p class="fine">Only if you want her to think with Claude instead (billed to your Anthropic account). Leave blank to stay free.</p>
       </div>
-      <label class="field-label" for="voiceSelect">Her voice</label>
+      <span class="field-label">Her voice</span>
       <div class="voice-row">
-        <select id="voiceSelect"></select>
         <button type="button" id="previewVoice">▶ Hear</button>
       </div>
       <label class="toggle-row">

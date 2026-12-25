@@ -3,7 +3,7 @@ import { CloudEars } from "./ears.js";
 import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
 import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf, LIVE_GREETING } from "./moods.js";
-import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, MORE_VOICES, getVoiceId, setVoiceId } from "./voice.js";
+import { Voice, getCloudKey, setCloudKey } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -606,7 +606,7 @@ async function startCall({ showChart = false } = {}) {
   voice.inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
   if (usesFreeVoice()) preloadVoice();
-  voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
+  voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
   call.classList.add("in-call");
   $("callBtn").title = "End call";
   callStart = Date.now();
@@ -783,7 +783,6 @@ function askForKey(then) {
   $("keyInput").placeholder = getKey() ? "Saved ✓ (leave blank to keep)" : "sk-ant-... (optional)";
   $("cloudInput").value = "";
   $("cloudInput").placeholder = getCloudKey() ? "Saved ✓ (leave blank to keep)" : "Paste your free Groq key (gsk_…)";
-  fillVoices();
   $("aiMode").checked = aiMode;
   $("keyDialog").showModal();
 }
@@ -799,7 +798,7 @@ $("keyForm").addEventListener("submit", (e) => {
   const cloudKey = $("cloudInput").value.trim();
   if (cloudKey) setCloudKey(cloudKey);
   setAiMode($("aiMode").checked);
-  if (inCall) voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
+  if (inCall) voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
   if (usesFreeVoice()) preloadVoice();
   call.classList.add("has-key");
   const next = afterKey;
@@ -809,7 +808,7 @@ $("keyForm").addEventListener("submit", (e) => {
 $("forgetKey").addEventListener("click", () => {
   clearKey();
   setCloudKey("");
-  if (inCall) voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
+  if (inCall) voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
   call.classList.remove("has-key");
   $("keyDialog").close();
   capHer.textContent = "Keys forgotten. They're no longer stored in this browser.";
@@ -827,43 +826,21 @@ detectMode().then((m) => {
 });
 
 // ---------- her voice ----------
-/** True when she'll use the free on-device voice (no instant-voice key here or on the server). */
-const usesFreeVoice = () => !getCloudKey() && !serverInfo().tts;
-const instantVoice = () => !!(serverInfo().tts || $("cloudInput").value.trim() || getCloudKey());
-
-// The voice list shows instant voices when an instant-voice key is present, free ones otherwise.
-function fillVoices() {
-  const select = $("voiceSelect");
-  select.innerHTML = "";
-  const instant = instantVoice();
-  const cloud = serverInfo().tts ? [...CLOUD_VOICES, ...MORE_VOICES.map((v) => ({ id: v.id, label: `${v.label} (${v.about})` }))] : CLOUD_VOICES;
-  for (const v of instant ? cloud : KOKORO_VOICES) select.add(new Option(instant ? v.label : `${v.label} · free, slower`, v.id));
-  select.value = instant ? getVoiceId() : getKokoroVoice();
-  if (select.selectedIndex < 0) select.selectedIndex = 0;
-}
-$("voiceSelect").addEventListener("change", () => {
-  const id = $("voiceSelect").value;
-  instantVoice() ? setVoiceId(id) : setKokoroVoice(id);
-  fetchLines();
-});
-$("cloudInput").addEventListener("input", fillVoices);
-fillVoices();
+/** True when today's free amount still has room for a call in her fast voice. */
+const fastVoice = () => !!serverInfo().tts && !(serverInfo().voiceLeft < 8);
+/** True when she'll use the spare voice, made on this device. */
+const usesFreeVoice = () => !fastVoice();
 
 /** Gets her hello and her "hmm" from the server before they're needed, so they play at once. */
 function fetchLines() {
-  if (serverInfo().tts && !navigator.connection?.saveData) voice.fetchLines([...sentencesOf(greeting()), ...THINKING_ALOUD], serverUrl("api/tts"));
+  if (fastVoice() && !navigator.connection?.saveData) voice.fetchLines([...sentencesOf(greeting()), ...THINKING_ALOUD], serverUrl("api/tts"));
 }
 
 let voiceReady = false;
 function preloadVoice() {
   voice.preload((s) => {
     if (s.type === "progress" && s.phase !== "gpu" && !voiceReady) note(`Loading Medusa's voice… ${s.progress}% (one time only)`, 4000);
-    else if (s.type === "progress" && s.phase === "gpu" && state !== "speaking" && s.progress % 10 === 0)
-      note(`⚡ Speeding up her voice in the background… ${s.progress}%`, 2500);
-    else if (s.type === "upgraded") {
-      console.info(`Voice moved to the GPU: ${s.warmupMs}ms vs ${s.cpuMs}ms on the CPU`);
-      note("⚡ Her voice is now running on your GPU (much faster)", 4000);
-    } else if (s.type === "upgrade-skipped") console.info("GPU voice not used:", s);
+    else if (s.type === "faster") console.info(`Voice moved to the graphics chip: ${s.warmupMs}ms`);
     else if (s.type === "ready") {
       voiceReady = true;
       if (!inCall && voice.mode === "kokoro") voice.prepare([...sentencesOf(greeting()), ...THINKING_ALOUD]);
@@ -887,9 +864,7 @@ function preloadVoice() {
 }
 $("previewVoice").addEventListener("click", () => {
   voice.unlock();
-  const typed = $("cloudInput").value.trim();
-  if (typed) setCloudKey(typed); // let them hear the instant voice before saving
-  voice.configure({ serverTts: serverInfo().tts, ttsUrl: serverUrl("api/tts") });
+  voice.configure({ serverTts: fastVoice(), ttsUrl: serverUrl("api/tts") });
   if (voice.mode === "kokoro" && !voiceReady) {
     preloadVoice();
     $("previewVoice").textContent = "Loading…";
