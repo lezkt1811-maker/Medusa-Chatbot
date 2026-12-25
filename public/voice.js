@@ -168,6 +168,7 @@ export class Voice {
     this.levelBuf = null;
     this.onError = null;
     this.timers = new Set();
+    this.lines = new Map(); // "voice|text" -> sound of a line fetched ahead of time (null until it arrives)
     this.kokoro = new KokoroClient();
   }
 
@@ -182,8 +183,23 @@ export class Voice {
     this.kokoro.prepare(sentences.map((s) => sayable(s.trim()))).catch(() => {});
   }
 
+  /** Fetches the server voice's fixed lines ahead of time. */
+  fetchLines(sentences, url) {
+    const voice = getVoiceId();
+    for (const text of sentences.map((s) => sayable(s.trim()))) {
+      const key = `${voice}|${text}`;
+      if (this.lines.has(key)) continue;
+      this.lines.set(key, null);
+      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, voice }) })
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+        .then((sound) => this.lines.set(key, sound))
+        .catch(() => this.lines.delete(key)); // she'll ask again when she needs it
+    }
+  }
+
   /** True if this line is already made and can be said instantly. */
   isPrepared(sentence) {
+    if (this.mode === "cloud-server") return !!this.lines.get(`${getVoiceId()}|${sayable(sentence.trim())}`);
     return this.mode === "kokoro" && this.kokoro.done.has(getKokoroVoice() + "|" + sayable(sentence.trim()));
   }
   set inCall(on) {
@@ -330,6 +346,8 @@ export class Voice {
   // ---------------- Instant cloud voice (Groq Orpheus) ----------------
   async fetchCloud(text, signal) {
     const voice = getVoiceId();
+    const line = this.mode === "cloud-server" && this.lines.get(`${voice}|${text}`);
+    if (line) return this.ctx.decodeAudioData(line.slice(0)); // decoding empties the copy it's given
     let res;
     try {
       res =

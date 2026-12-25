@@ -2,6 +2,7 @@ import { Medusa } from "./medusa.js";
 import { CloudEars } from "./ears.js";
 import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
+import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf } from "./moods.js";
 import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,11 +12,6 @@ const capYou = $("capYou");
 const capHer = $("capHer");
 const medusa = new Medusa($("stage"));
 
-// Said the instant you finish talking, while her real answer is on its way. Kept neutral, so
-// they suit a silly question and a sad one.
-const THINKING_ALOUD = ["Hmm, okay.", "Mm, let me think.", "Okay, hold on.", "Hmm, let me look."];
-const SENTENCES = /[^.!?]+[.!?]+/g;
-const GREETING = "Oh, hi! You looked right at me and you didn't turn to stone, I love that for us. When's your birthday? The snakes have a bet going.";
 
 const STATUS_TEXT = {
   idle: "Mic muted · tap the mic or type",
@@ -49,8 +45,28 @@ let pendingUtterances = 0;
 let spokenSoFar = "";
 let replyText = "";
 
+// ---------- her mood ----------
+const saved = (k, fallback) => {
+  try {
+    return localStorage.getItem(k) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+const style = {
+  mode: pick(MODES, saved("medusa.mode"), DEFAULT_STYLE.mode),
+  humor: pick(HUMOR, saved("medusa.humor"), DEFAULT_STYLE.humor),
+};
+const IDLE_CHOICES = ["30", "45", "90", "180"]; // seconds of quiet before she speaks up
+let remarksOn = saved("medusa.remarks", "1") === "1";
+let idleSecs = Number(IDLE_CHOICES.find((s) => s === saved("medusa.idleSecs")) || 45);
+const greeting = () => MODES[style.mode].greeting;
+
 let noteUntil = 0;
 function setState(s) {
+  // the quiet is counted from the moment she stops thinking or talking
+  if (state === "speaking" || state === "thinking") touched();
+  if (s === "listening" || s === "idle") medusa.setWrath(style.mode === "wrath" ? 0.25 : 0);
   state = s;
   call.dataset.state = s;
   medusa.setState(s === "idle" ? "idle" : s);
@@ -116,6 +132,7 @@ function speak(sentence, { aside = false } = {}) {
         slowestStart = Number(secs);
       }
       setState("speaking");
+      if (style.mode === "wrath" && isInjustice(sentence)) medusa.setWrath(1); // burns until her turn ends
       medusa.pulseMouth(1);
     },
     onlevel: (level, shape) => medusa.setLevel(level, shape),
@@ -218,6 +235,7 @@ const ears = new CloudEars({
   getKey: getCloudKey,
   serverUrl: () => serverUrl("api/stt"),
   onHearing: () => {
+    touched();
     if (state !== "listening") return;
     capYou.textContent = "🎙 …";
     capHer.textContent = "";
@@ -258,6 +276,7 @@ if (recognition) {
   recognition.onstart = () => (recognizing = true);
   recognition.onresult = (e) => {
     if (state !== "listening") return;
+    touched();
     let interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
@@ -408,7 +427,7 @@ let lastAside = "";
 /** A quick "hmm" so she reacts right away, if her last answer took a while to start. */
 function thinkAloud(ctrl) {
   setTimeout(() => {
-    if (abortCtrl !== ctrl || pendingUtterances || slowestStart < 2) return;
+    if (abortCtrl !== ctrl || pendingUtterances || slowestStart < 1.6) return;
     const ready = THINKING_ALOUD.filter((l) => l !== lastAside && voice.isPrepared(l));
     if (!ready.length) return;
     lastAside = ready[Math.floor(Math.random() * ready.length)];
@@ -423,6 +442,8 @@ async function sendUserMessage(text) {
   if (!inCall) return;
   if (state === "speaking" || state === "thinking") interrupt();
   stopListening();
+  touched();
+  mayRemark = true;
 
   history.push({ role: "user", content: text });
   capYou.textContent = text;
@@ -449,7 +470,7 @@ async function sendUserMessage(text) {
       m = sentenceBuf.match(sentence);
       if (!(m && (m[2] || final))) m = sentenceBuf.length > 160 ? sentenceBuf.match(clause) : null;
       // Her opening words go out at the first natural pause, so her voice starts sooner.
-      const early = !started && voice.mode === "kokoro" && sentenceBuf.match(/^([^.!?]{16,}?[,;:—–])(\s+)(?=[^\d\s])/);
+      const early = !started && sentenceBuf.match(/^([^.!?]{16,}?[,;:—–])(\s+)(?=[^\d\s])/);
       if (early && (!m || m[1].length > early[1].length + 25)) m = early;
       if (!m) break;
       started = true;
@@ -467,6 +488,7 @@ async function sendUserMessage(text) {
       history,
       snapshot: snapshot(),
       chart,
+      style,
       signal: ctrl.signal,
       onText: (data) => {
         if (abortCtrl !== ctrl) return;
@@ -501,8 +523,65 @@ async function sendUserMessage(text) {
   }
 }
 
+// ---------- speaking up by herself ----------
+// After a stretch of quiet she makes one remark, then waits until the caller has said something.
+let lastTouch = 0; // last time anyone did or said anything
+let mayRemark = false;
+let remarkCtrl = null; // a remark being thought up; dropped if the caller does anything
+function touched() {
+  lastTouch = Date.now();
+  remarkCtrl?.abort();
+  remarkCtrl = null;
+}
+function quietNow() {
+  return (
+    inCall &&
+    remarksOn &&
+    mayRemark &&
+    !aiMode &&
+    !document.hidden &&
+    (state === "listening" || state === "idle") &&
+    !voice.sounding &&
+    !pendingUtterances &&
+    !(state === "listening" && ears.speaking) &&
+    !$("typeInput").value.trim() &&
+    !document.querySelector("dialog[open]") &&
+    !isSerious(history)
+  );
+}
+async function remark() {
+  mayRemark = false; // one per quiet spell, whatever happens next
+  const ctrl = (remarkCtrl = new AbortController());
+  const asked = [...history, { role: "user", content: IDLE_TURN }];
+  let text = "";
+  try {
+    await streamReply({ history: asked, chart, style, idle: true, signal: ctrl.signal, onText: (t) => (text += t) });
+  } catch (err) {
+    if (err.name !== "AbortError") console.info("No remark this time:", err.message);
+    text = "";
+  }
+  text = text.trim();
+  if (remarkCtrl !== ctrl) return; // the caller spoke, typed or tapped meanwhile
+  remarkCtrl = null;
+  mayRemark = true;
+  const ok = goodRemark(text) && quietNow();
+  mayRemark = false;
+  if (!ok) return;
+  stopListening();
+  history = [...asked, { role: "assistant", content: text }];
+  capYou.textContent = "";
+  spokenSoFar = "";
+  replyText = text;
+  replyDone = true;
+  setState("thinking");
+  (text.match(/[^.!?…]+(?:[.!?…]+["”')\]]*|$)/g) || [text]).forEach((s) => speak(s));
+}
+for (const e of ["pointerdown", "keydown", "input"]) window.addEventListener(e, touched, true);
+document.addEventListener("visibilitychange", touched);
+
 // ---------- call lifecycle ----------
 function tick() {
+  if (quietNow() && Date.now() - lastTouch >= idleSecs * 1000) remark();
   const s = Math.floor((Date.now() - callStart) / 1000);
   $("timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
@@ -516,11 +595,13 @@ async function startCall({ showChart = false } = {}) {
   call.classList.add("in-call");
   $("callBtn").title = "End call";
   callStart = Date.now();
+  touched();
+  mayRemark = true;
   tick();
   timerId = setInterval(tick, 1000);
   history = [
     { role: "user", content: "(The caller has just joined the video call.)" },
-    { role: "assistant", content: GREETING },
+    { role: "assistant", content: greeting() },
   ];
   micOn = canHear();
   call.classList.toggle("mic-on", micOn);
@@ -539,11 +620,13 @@ async function startCall({ showChart = false } = {}) {
   if (showChart) {
     history = [];
     sendUserMessage(CHART_MESSAGE);
-  } else GREETING.match(SENTENCES).forEach((s) => speak(s));
+  } else sentencesOf(greeting()).forEach((s) => speak(s));
   if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
 }
 
 function endCall() {
+  touched();
+  mayRemark = false;
   interrupt();
   stopListening();
   ears.release();
@@ -719,6 +802,7 @@ detectMode().then((m) => {
   document.body.classList.toggle("byok", m === "browser");
   call.classList.toggle("has-key", !!(getKey() || getCloudKey()));
   warmup();
+  fetchLines();
   // Start the free voice's one-time download right away, unless she'll use the instant
   // voice or the visitor asked to save data.
   if (usesFreeVoice() && !navigator.connection?.saveData) preloadVoice();
@@ -741,9 +825,15 @@ function fillVoices() {
 $("voiceSelect").addEventListener("change", () => {
   const id = $("voiceSelect").value;
   instantVoice() ? setVoiceId(id) : setKokoroVoice(id);
+  fetchLines();
 });
 $("cloudInput").addEventListener("input", fillVoices);
 fillVoices();
+
+/** Gets her hello and her "hmm" from the server before they're needed, so they play at once. */
+function fetchLines() {
+  if (serverInfo().tts && !getCloudKey() && !navigator.connection?.saveData) voice.fetchLines([...sentencesOf(greeting()), ...THINKING_ALOUD], serverUrl("api/tts"));
+}
 
 let voiceReady = false;
 function preloadVoice() {
@@ -757,7 +847,7 @@ function preloadVoice() {
     } else if (s.type === "upgrade-skipped") console.info("GPU voice not used:", s);
     else if (s.type === "ready") {
       voiceReady = true;
-      if (!inCall && voice.mode === "kokoro") voice.prepare([...GREETING.match(SENTENCES), ...THINKING_ALOUD]);
+      if (!inCall && voice.mode === "kokoro") voice.prepare([...sentencesOf(greeting()), ...THINKING_ALOUD]);
       console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
       note("Medusa's voice is ready 🐍", 3000);
     } else if (s.type === "error") {
@@ -806,6 +896,57 @@ $("micBtn").addEventListener("click", () => {
   }
 });
 
+// ---------- choosing her mood ----------
+function keep(k, v) {
+  try {
+    localStorage.setItem(k, v);
+  } catch {}
+}
+function radios(box, name, table, key) {
+  for (const [id, { icon, name: label, about }] of Object.entries(table)) {
+    const input = Object.assign(document.createElement("input"), { type: "radio", name, value: id, checked: style[key] === id });
+    const words = document.createElement("span");
+    words.append(Object.assign(document.createElement("strong"), { textContent: icon ? `${icon} ${label}` : label }));
+    if (about) words.append(Object.assign(document.createElement("small"), { textContent: about }));
+    const row = document.createElement("label");
+    row.append(input, words);
+    box.append(row);
+    input.addEventListener("change", () => {
+      style[key] = id;
+      keep(`medusa.${key}`, id);
+      showMood();
+    });
+  }
+}
+function showMood() {
+  const { icon, name } = MODES[style.mode];
+  $("moodIcon").textContent = icon;
+  $("moodName").textContent = name.replace("The ", "");
+  $("moodBtn").setAttribute("aria-label", `Her mood: ${name}. Tap to change it`);
+  if (state !== "speaking" || style.mode !== "wrath") medusa.setWrath(style.mode === "wrath" ? 0.25 : 0);
+}
+radios($("modeChoices"), "mode", MODES, "mode");
+radios($("humorChoices"), "humor", HUMOR, "humor");
+$("remarks").checked = remarksOn;
+$("idleSecs").value = String(idleSecs);
+$("idleSecs").disabled = !remarksOn;
+$("remarks").addEventListener("change", () => {
+  remarksOn = $("remarks").checked;
+  $("idleSecs").disabled = !remarksOn;
+  keep("medusa.remarks", remarksOn ? "1" : "0");
+});
+$("idleSecs").addEventListener("change", () => {
+  idleSecs = Number($("idleSecs").value);
+  keep("medusa.idleSecs", String(idleSecs));
+});
+$("moodBtn").addEventListener("click", () => $("moodDialog").showModal());
+$("moodDialog").addEventListener("close", () => {
+  touched();
+  // get the new mood's hello ready, if she uses the voice made on this device
+  if (!inCall && voiceReady && voice.mode === "kokoro") voice.prepare(sentencesOf(greeting()));
+  fetchLines();
+});
+
 $("camBtn").addEventListener("click", () => toggleCamera());
 $("ccBtn").addEventListener("click", () => {
   ccOn = !ccOn;
@@ -836,5 +977,6 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") interruptAndListen();
 });
 
+showMood();
 setState("idle");
 statusEl.textContent = "Tap “Call Medusa” to begin";

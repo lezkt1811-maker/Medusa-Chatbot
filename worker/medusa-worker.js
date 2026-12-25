@@ -1,6 +1,6 @@
 // Medusa's free brain, on Cloudflare Workers. Visitors need no key.
 //   GET  /api/health  what she can do right now
-//   POST /api/chat    { history, snapshot?, chart? } -> streamed reply (SSE)
+//   POST /api/chat    { history, snapshot?, chart?, style?, idle? } -> streamed reply (SSE)
 //   POST /api/chart   { images: [jpeg data URLs] } -> { chart }   (reads StarChart13 screenshots)
 //   POST /api/stt     recorded audio -> { text }        (hears people in Brave, Firefox...)
 //   POST /api/tts     { text, voice } -> audio/mpeg     (Cloudflare's fast voice; no key)
@@ -13,6 +13,7 @@
 import { MEDUSA_SYSTEM_PROMPT } from "../public/prompt.js";
 import { skyFacts } from "../public/sky.js";
 import { chartFacts, parseRows } from "../public/chart.js";
+import { styleFacts, FIXED_LINES } from "../public/moods.js";
 
 const GOOGLE = "https://generativelanguage.googleapis.com/v1beta/";
 const GEMINI_MODELS = [
@@ -24,9 +25,9 @@ const HEARING_MODEL = "@cf/openai/whisper-large-v3-turbo";
 const VOICE_MODEL = "@cf/deepgram/aura-1"; // answers in about half a second
 const VOICES = { hannah: "luna", autumn: "asteria", diana: "hera" };
 // Her voice and her brain share one free daily allowance (10,000 neurons), and the voice uses it
-// fastest: about 1,364 per 1,000 letters. This many letters a day leaves enough for her to keep
-// thinking. After that the page makes her voice on the visitor's own device until midnight UTC.
-const VOICE_LETTERS_A_DAY = 4500;
+// fastest: about 1,364 per 1,000 letters; a reply takes about 25 to think up. This many letters a
+// day leaves enough for her to keep thinking. Lines she says to everyone are kept, so they're free. After that the page makes her voice on the visitor's own device until midnight UTC.
+const VOICE_LETTERS_A_DAY = 5500;
 const ORIGINS = ["https://lezkt1811-maker.github.io", "https://starchart13.com", "https://www.starchart13.com"];
 // Google's terms don't allow the free tier for visitors in the EEA, UK or Switzerland:
 // they get the Cloudflare brain.
@@ -42,12 +43,13 @@ const restUntil = {}; // model -> time when it may be tried again
 const resting = (m) => (restUntil[m] || 0) > Date.now();
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const cors = {
       "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0],
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Max-Age": "86400", // otherwise the browser asks permission before almost every message
       Vary: "Origin",
     };
     const json = (data, status = 200) => Response.json(data, { status, headers: { ...cors, "Cache-Control": "no-store" } });
@@ -69,7 +71,7 @@ export default {
       if (pathname === "/api/chat") return await chat(request, env, gemini, cors, json);
       if (pathname === "/api/chart") return await readChart(request, env, json);
       if (pathname === "/api/stt") return await hear(request, env, json);
-      if (pathname === "/api/tts") return await say(request, env, cors, json);
+      if (pathname === "/api/tts") return await say(request, env, ctx, cors, json);
       return json({ error: "Not found" }, 404);
     } catch (err) {
       console.error(pathname, err?.message);
@@ -90,7 +92,7 @@ async function chat(request, env, gemini, cors, json) {
   const frame = typeof body.snapshot === "string" && body.snapshot.startsWith(JPEG) && body.snapshot.length < 1.5e6 ? body.snapshot.slice(JPEG.length) : "";
 
   const today = new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago", dateStyle: "full" });
-  const system = `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.${skyFacts(turns)}${chartFacts(body.chart)}${frame ? "" : "\nThere is no camera frame: you can't see the caller, their clothes or their room, so don't mention them."}`;
+  const system = `${MEDUSA_SYSTEM_PROMPT}\n\nToday's date is ${today}.${skyFacts(turns)}${chartFacts(body.chart)}${frame ? "" : "\nThere is no camera frame: you can't see the caller, their clothes or their room, so don't mention them."}${styleFacts(body.style, turns, body.idle === true)}`;
 
   const { readable, writable } = new TransformStream();
   const out = writable.getWriter();
@@ -146,12 +148,18 @@ async function askGemini(env, model, thinkingLevel, system, turns, frame, onText
 }
 
 async function askCloudflare(env, system, turns, onText) {
-  const stream = await env.AI.run(BACKUP_MODEL, {
-    messages: [{ role: "system", content: system }, ...turns],
-    stream: true,
-    max_tokens: 400,
-    chat_template_kwargs: { enable_thinking: false },
-  });
+  const stream = await env.AI.run(
+    BACKUP_MODEL,
+    {
+      messages: [{ role: "system", content: system }, ...turns],
+      stream: true,
+      max_tokens: 400,
+      chat_template_kwargs: { enable_thinking: false },
+    },
+    // Same place every time, where her persona is already loaded: quicker, and half the allowance.
+    // It holds only the start that all chats share, so nothing about a caller is in this name.
+    { extraHeaders: { "x-session-affinity": "medusa" } },
+  );
   await readEvents(stream, async (d) => {
     const text = d.choices?.[0]?.delta?.content ?? d.response;
     if (text) await onText(String(text));
@@ -233,11 +241,14 @@ function toBase64(bytes) {
 }
 
 // ---------------- speaking ----------------
+let spoken = { day: "", letters: Infinity }; // the count as this copy of the Worker last saw it
 /** Adds to today's count of spoken letters and returns the total. If it can't count, she doesn't spend. */
 async function lettersUsed(env, more = 0) {
   try {
     const day = new Date().toISOString().slice(0, 10);
+    if (spoken.day !== day) spoken = { day, letters: Infinity }; // not known yet
     const row = await env.DB.prepare("INSERT INTO voice (day, chars) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET chars = chars + ?2 RETURNING chars").bind(day, more).first();
+    spoken = { day, letters: row.chars };
     return row.chars;
   } catch (err) {
     console.error("voice count", err.message);
@@ -245,16 +256,54 @@ async function lettersUsed(env, more = 0) {
   }
 }
 
-async function say(request, env, cors, json) {
+const lines = new Map(); // fixed lines this copy of the Worker has already read
+async function keptLine(env, line) {
+  if (lines.has(line)) return lines.get(line);
+  try {
+    const row = await env.DB.prepare("SELECT sound FROM lines WHERE line = ?1").bind(line).first();
+    if (!row?.sound) return null;
+    lines.set(line, new Uint8Array(row.sound));
+    return lines.get(line);
+  } catch {
+    return null; // nothing kept yet
+  }
+}
+async function keepLine(env, line, data) {
+  try {
+    await env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS lines (line TEXT PRIMARY KEY, sound BLOB)"),
+      env.DB.prepare("INSERT OR REPLACE INTO lines (line, sound) VALUES (?1, ?2)").bind(line, data),
+    ]);
+  } catch (err) {
+    console.error("keep line", err.message);
+  }
+}
+async function say(request, env, ctx, cors, json) {
   const body = await request.json().catch(() => ({}));
   const text = typeof body.text === "string" ? body.text.trim().slice(0, 400) : "";
   if (!text) return json({ error: { message: "text is required" } }, 400);
   const rest = () => json({ error: { message: "Instant voice is resting" } }, 429);
-  if (resting(VOICE_MODEL) || (await lettersUsed(env, text.length)) > VOICE_LETTERS_A_DAY) return rest();
+  const sound = (data) => new Response(data, { headers: { ...cors, "Content-Type": "audio/mpeg" } });
+  const speaker = Object.hasOwn(VOICES, String(body.voice)) ? VOICES[body.voice] : VOICES.hannah;
+  const fixed = FIXED_LINES.has(text);
+  const line = `${speaker}|${text}`;
+  const kept = fixed && (await keptLine(env, line));
+  if (kept) return sound(kept);
+  if (resting(VOICE_MODEL)) return rest();
+  const count = lettersUsed(env, text.length);
+  // Well under the limit: count and speak at the same time. Near it, or unsure: count first.
+  const room = spoken.day === new Date().toISOString().slice(0, 10) && spoken.letters + text.length < VOICE_LETTERS_A_DAY - 500;
+  if (!room && (await count) > VOICE_LETTERS_A_DAY) return rest();
   try {
-    const res = await env.AI.run(VOICE_MODEL, { text, speaker: VOICES[body.voice] || VOICES.hannah }, { returnRawResponse: true });
+    const res = await env.AI.run(VOICE_MODEL, { text, speaker }, { returnRawResponse: true });
     if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
-    return new Response(res.body, { headers: { ...cors, "Content-Type": "audio/mpeg" } });
+    if (!fixed) {
+      ctx?.waitUntil?.(count);
+      return sound(res.body);
+    }
+    const data = await res.arrayBuffer();
+    ctx?.waitUntil?.(keepLine(env, line, data));
+    return sound(data);
   } catch (err) {
     console.error(VOICE_MODEL, err.message);
     restUntil[VOICE_MODEL] = Date.now() + (/neuron|allocation/i.test(err.message) ? 3600 : 20) * 1000;

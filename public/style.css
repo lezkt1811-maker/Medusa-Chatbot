@@ -46,6 +46,7 @@ body {
   background: linear-gradient(to bottom, #07041a00, #07041ab8 45%, #07041af2);
 }
 .medusa-canvas { width: 100%; height: 100%; display: block; }
+.medusa-fire { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
 
 #selfie { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
 .you-off {
@@ -252,3 +253,22 @@ body:not(.byok) .anthropic-field, body.byok .server-field { display: none; }
   .topbar .tag .muted { display: none; }
 }
 .ctl.call-btn { width: auto; padding: 0 20px; }
+
+/* ---------- her mood ---------- */
+.mood-btn { min-height: 32px; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.mood-btn:focus-visible { outline: 2px solid var(--neon-teal); outline-offset: 2px; }
+.choices { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+.choices legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.choices div { display: grid; gap: 8px; }
+.choices.across div { grid-template-columns: repeat(3, 1fr); }
+.choices label {
+  position: relative; display: grid; align-items: center; min-height: 44px; padding: 8px 12px; cursor: pointer;
+  border-radius: 10px; border: 1px solid #ffffff2a; background: #0b0720; font-size: 15px; line-height: 1.3;
+}
+.choices.across label { padding: 6px; text-align: center; font-size: 14px; }
+.choices small { display: block; color: var(--muted); font-size: 13px; }
+.key-dialog .choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.choices label:has(:checked) { border-color: var(--neon-pink); background: #35124a; }
+.choices label:has(:focus-visible) { outline: 2px solid var(--neon-teal); outline-offset: 2px; }
+.key-dialog select:disabled { opacity: 0.45; }
+.mood-done { margin-top: 16px; }

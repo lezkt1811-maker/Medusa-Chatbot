@@ -88,6 +88,15 @@ export class Medusa {
     this.canvas.setAttribute("aria-label", "Medusa: a beautiful woman with teal skin, glowing emerald eyes, a golden third eye and living serpents for hair");
     container.appendChild(this.canvas);
     this.ctx = this.canvas.getContext("2d");
+    // her fire has its own layer, in front of the shade behind the captions (half size: it's soft anyway)
+    this.fire = document.createElement("canvas");
+    this.fire.className = "medusa-fire";
+    container.appendChild(this.fire);
+
+    this.wrath = 0; // 0 calm .. 1 her full fire
+    this.wrathTo = 0;
+    this.flames = [];
+    this.still = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
     this.embers = Array.from({ length: 26 }, () => this.newEmber(true));
 
@@ -111,6 +120,10 @@ export class Medusa {
     this.shape = shape;
     this.level = Number.isFinite(level) ? level : 0;
     this.levelAt = performance.now();
+  }
+  /** Her fire: 0 is calm, 0.25 a smoulder, 1 blazing eyes, thrashing serpents and flames. */
+  setWrath(level) {
+    this.wrathTo = level;
   }
   pulseMouth(strength = 1) {
     this.energy = Math.min(1.2, this.energy + 0.7 * strength);
@@ -250,6 +263,8 @@ export class Medusa {
     this.canvas.width = Math.round(this.cw * dpr);
     this.canvas.height = Math.round(this.ch * dpr);
     this.dpr = dpr;
+    this.fire.width = Math.round(this.cw / 2);
+    this.fire.height = Math.round(this.ch / 2);
 
     // Fill the whole screen, but only as large as keeps her forehead below the top bar and her
     // chin above the words. The page puts all text below --chin, so it's never over her face.
@@ -312,6 +327,8 @@ export class Medusa {
     const target = MOTION[this.state];
     for (const k of Object.keys(this.m)) this.m[k] = lerp(this.m[k], target[k], dt * 2.5);
 
+    this.wrath = lerp(this.wrath, this.wrathTo, dt * (this.wrathTo > this.wrath ? 3 : 1.2));
+
     const ctx = this.ctx;
     const { dpr } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -363,7 +380,8 @@ export class Medusa {
 
     if (this.sides) ctx.drawImage(this.sides, 0, 0, this.cw, this.ch);
 
-    // 6. floating embers
+    // 6. flames and floating embers
+    this.drawFlames(ctx, dt);
     this.drawEmbers(ctx, dt);
 
     requestAnimationFrame((n) => this.frame(n));
@@ -372,7 +390,7 @@ export class Medusa {
   drawWaves(ctx, t) {
     const g = this.waveLayer.getContext("2d");
     const { w, h } = F;
-    const A = this.m.wave;
+    const A = this.m.wave + this.wrath * 4;
     const sp = this.m.speed;
     g.globalCompositeOperation = "copy";
     const strip = 9;
@@ -809,7 +827,7 @@ export class Medusa {
     ctx.globalCompositeOperation = "screen";
     // emerald light: a bright core, a halo, and a wide spill over her brow and cheeks
     const pulse = 0.88 + 0.12 * Math.sin(t * 2.2) + this.mouth * 0.22;
-    const g = this.m.glow * pulse * (1 - (this.blinkK || 0) * 0.9);
+    const g = (this.m.glow + this.wrath * 0.9) * pulse * (1 - (this.blinkK || 0) * 0.9);
     for (const e of F.irises) {
       for (const [radius, tall, rgb, a] of [
         [15, 0.9, "150,255,170", 0.55],
@@ -829,7 +847,7 @@ export class Medusa {
       }
     }
     const te = F.thirdEye;
-    const tg = this.m.third * (0.8 + 0.2 * Math.sin(t * 3.1));
+    const tg = Math.min(1, this.m.third + this.wrath * 0.7) * (0.8 + 0.2 * Math.sin(t * 3.1));
     const r3 = ctx.createRadialGradient(te.x, te.y, 2, te.x, te.y, te.r * 2.2);
     r3.addColorStop(0, `rgba(255,215,90,${tg.toFixed(3)})`);
     r3.addColorStop(0.45, `rgba(255,160,30,${(tg * 0.4).toFixed(3)})`);
@@ -837,6 +855,61 @@ export class Medusa {
     ctx.fillStyle = r3;
     ctx.fillRect(te.x - te.r * 2.3, te.y - te.r * 2.3, te.r * 4.6, te.r * 4.6);
     ctx.restore();
+  }
+
+  /** Fire climbing both sides of the screen and along the bottom, never over her face. */
+  drawFlames(ctx, dt) {
+    const w = this.wrath;
+    if (this.burning) this.fire.getContext("2d").clearRect(0, 0, this.fire.width, this.fire.height);
+    this.burning = false;
+    if (w < 0.02) return void (this.flames.length = 0);
+    const { cw, ch } = this;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    // firelight on the edges
+    const flick = this.still?.matches ? 1 : 0.88 + 0.12 * Math.sin(this.t * 11) * Math.sin(this.t * 7.3);
+    const rim = ctx.createRadialGradient(cw / 2, ch * 0.42, Math.min(cw, ch) * 0.32, cw / 2, ch * 0.5, Math.hypot(cw, ch) * 0.56);
+    rim.addColorStop(0, "rgba(255,70,10,0)");
+    rim.addColorStop(1, `rgba(255,70,10,${(w * 0.55 * flick).toFixed(3)})`);
+    ctx.fillStyle = rim;
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.restore();
+    if (w > 0.35 && !this.still?.matches) {
+      this.burning = true;
+      const f2 = this.fire.getContext("2d");
+      f2.save();
+      f2.scale(0.5, 0.5);
+      f2.globalCompositeOperation = "lighter";
+      if (!this.spark) {
+        this.spark = makeCanvas(64, 64);
+        const g = this.spark.getContext("2d");
+        const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+        r.addColorStop(0, "rgba(255,200,90,0.8)");
+        r.addColorStop(0.3, "rgba(255,105,15,0.45)");
+        r.addColorStop(0.7, "rgba(200,25,10,0.13)");
+        r.addColorStop(1, "rgba(160,0,20,0)");
+        g.fillStyle = r;
+        g.fillRect(0, 0, 64, 64);
+      }
+      const size = Math.min(170, Math.max(80, cw * 0.2));
+      for (let n = 0; n < 9 && this.flames.length < 190; n++) {
+        // u: 0 at the edge of the screen, 1 in the middle. Fire is tallest at the edges.
+        const u = Math.random() ** 1.5;
+        const x = (Math.random() < 0.5 ? u / 2 : 1 - u / 2) * cw;
+        this.flames.push({ x, y: ch + size * 0.3, age: 0, life: 0.7 + Math.random() * 0.8, tall: ch * (0.13 + 0.6 * (1 - u) ** 2.4) * (0.6 + Math.random() * 0.5), size: size * (0.6 + Math.random() * 0.6), wob: Math.random() * 6.28 });
+      }
+      const a = smooth(0.35, 0.9, w);
+      this.flames = this.flames.filter((f) => (f.age += dt / f.life) < 1);
+      for (const f of this.flames) {
+        const p = f.age;
+        const s = f.size * (1 - p * 0.75);
+        const x = f.x + Math.sin(f.wob + p * 7) * f.size * 0.22 * p;
+        const y = f.y - f.tall * p;
+        f2.globalAlpha = a * 0.75 * Math.min(1, p * 6) * (1 - p) ** 0.8;
+        f2.drawImage(this.spark, x - s / 2, y - s * 1.1, s, s * 2.2);
+      }
+      f2.restore();
+    }
   }
 
   drawEmbers(ctx, dt) {

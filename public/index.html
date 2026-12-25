@@ -28,6 +28,7 @@
   </script>
   <link rel="stylesheet" href="style.css" />
   <!-- open connections early so her first reply and voice start faster -->
+  <link rel="preconnect" href="https://medusa-chatbot.lezkt1811.workers.dev" crossorigin />
   <link rel="preconnect" href="https://api.anthropic.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://huggingface.co" crossorigin />
@@ -53,6 +54,7 @@
           Medusa <span class="muted">· Oracle of ⛎ Ophiuchus</span>
         </div>
         <div class="top-right">
+          <button id="moodBtn" class="key-btn mood-btn" type="button" title="Her mood"><span id="moodIcon">🐍</span> <span id="moodName">Serpent</span></button>
           <button id="keyBtn" class="key-btn" type="button" title="Voice & keys" aria-label="Settings: voice and keys">⚙️</button>
           <div class="timer" id="timer">00:00</div>
         </div>
@@ -131,6 +133,33 @@
         <button value="cancel" formnovalidate>Cancel</button>
         <button value="ok" class="primary">Save &amp; call</button>
       </div>
+    </form>
+  </dialog>
+
+  <!-- Her mood -->
+  <dialog id="moodDialog" class="key-dialog" aria-labelledby="moodTitle">
+    <form method="dialog">
+      <h2 id="moodTitle">Which Medusa do you want?</h2>
+      <fieldset class="choices">
+        <legend>Personality</legend>
+        <div id="modeChoices"></div>
+      </fieldset>
+      <fieldset class="choices across">
+        <legend>Humor</legend>
+        <div id="humorChoices"></div>
+      </fieldset>
+      <label class="toggle-row">
+        <input type="checkbox" id="remarks" />
+        <span><strong>Let her speak up by herself</strong> · one remark when it's been quiet, then she waits for you.</span>
+      </label>
+      <label class="field-label" for="idleSecs">After how much quiet?</label>
+      <select id="idleSecs">
+        <option value="30">30 seconds</option>
+        <option value="45">45 seconds</option>
+        <option value="90">1½ minutes</option>
+        <option value="180">3 minutes</option>
+      </select>
+      <div class="key-actions mood-done"><span class="spacer"></span><button class="primary">Done</button></div>
     </form>
   </dialog>
 

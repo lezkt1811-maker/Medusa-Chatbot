@@ -6,13 +6,15 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 
 - **Hands-free voice conversation.** Just talk. She hears you, answers out loud, and you can tap her (or press `Esc`) to interrupt.
 - **A living portrait.** Her mouth follows the sounds she makes (open for "ah", wide for "ee", round for "oo"), a split serpent tongue slithers out, she blinks, her emerald eyes glow, the serpents in her hair ripple, and her **third eye** blazes while she "consults the stars".
+- **Three moods.** Tap the mood button at the top: 👁️ **The Oracle** (thoughtful), 🐍 **The Serpent** (comedy) or 🔥 **The Wrath** (fierce, on women's side; flames rise when she talks about documented injustice). Humor can be mild, medium or extra persistent.
+- **She speaks up by herself.** After 45 quiet seconds she makes one remark, then waits for you. It never happens while you type or talk, or after something serious, and it can be switched off.
 - **Live captions** and the "You're talking to an AI. It can make mistakes." notice.
 - **Optional camera.** Turn it on and she can see you (one frame is sent with each thing you say). It's off by default.
 - **Type instead** of talking at any time.
 - **🔮 Read my wheel.** Add 2 StarChart13 screenshots (planet list and wheel) and she reads the chart. The exact placements come from the list; signs, crowded houses and aspects are worked out by code (`public/chart.js`). Pictures are read once and not stored.
 - **True-sky knowledge.** The 13-sign dates and 13-house system from starchart13.com, precession, Medusa's own story, the serpent in women's sacred history, and which constellation the Sun is in today.
 
-- **A smooth, natural voice.** She answers with Cloudflare's fast voice, no key needed. It has a daily free amount shared by all visitors; when it's used up she switches to Kokoro, a free voice made on the visitor's own device (slower; ~90 MB download, once). A free Groq key in ⚙️ uses Groq's Orpheus voices instead. She never uses the browser's robotic voice, and her lips follow the actual sound.
+- **A smooth, natural voice.** She answers with Cloudflare's fast voice, no key needed. It has a daily free amount shared by all visitors (her greetings are kept, so they do not use it); when it's used up she switches to Kokoro, a free voice made on the visitor's own device (slower; ~90 MB download, once). A free Groq key in ⚙️ uses Groq's Orpheus voices instead. She never uses the browser's robotic voice, and her lips follow the actual sound.
 
 **Free to run, and visitors need no key.** A free Cloudflare Worker (`worker/medusa-worker.js`) is her brain and ears. She thinks with Google Gemini's free tier; when that reaches its limit she switches to Cloudflare's own free AI. If the Worker can't be reached, the page falls back to asking the visitor for their own free Groq key.
 
@@ -27,7 +29,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **Free limits still exist.** There is no session timer, but both free tiers have daily limits shared by all visitors. Gemini's reset at midnight Pacific; Cloudflare's (10,000 "neurons" a day) at midnight UTC.
 - **Staying at $0:** keep billing off in the Google project that holds the key.
 - **Privacy:** Google may review and use free-tier chats, so the page tells visitors not to share private details. Google's terms also require adult users, and don't allow the free tier for visitors in the EEA, UK and Switzerland; the Worker sends those visitors to Cloudflare's AI.
-- **Redeploying:** edits to `worker/` or `public/prompt.js` reach the Worker only when it is redeployed (`npx wrangler deploy`, or connect this repo under the Worker's Settings → Build).
+- **Redeploying:** edits to `worker/`, `public/prompt.js` or `public/moods.js` reach the Worker only when it is redeployed (`npx wrangler deploy`, or connect this repo under the Worker's Settings → Build).
 
 ## Run it locally (or on your own server)
 
@@ -57,6 +59,7 @@ Environment variables:
 index.html         Redirects GitHub Pages visitors to public/
 server.js          Express server; streams Claude's reply over SSE (/api/chat)
 public/prompt.js   Medusa's persona + the Ophiuchus / 13-sign knowledge base
+public/moods.js    Her three moods, humor levels and unprompted remarks
 public/request.js  Builds the Claude request (shared by the server and the browser)
 worker/medusa-worker.js  Her free brain and ears on Cloudflare (Gemini, then Cloudflare AI) · wrangler.jsonc: its settings
 public/config.js   Address of that Worker
@@ -76,7 +79,7 @@ public/app.js      Call loop: listening, streaming, sentence-by-sentence speech,
 
 ## Customise her
 
-- **Personality and knowledge:** edit `public/prompt.js`.
+- **Personality and knowledge:** edit `public/prompt.js`. Moods and comedy: `public/moods.js`.
 - **Look:** replace `public/medusa.jpg` with another portrait, then update the positions in `F` at the top of `public/medusa.js` (eyes, third eye, mouth, painted tongue).
 
 Astrology here is for fun and reflection. Medusa is an AI character and says so if you sincerely ask.
