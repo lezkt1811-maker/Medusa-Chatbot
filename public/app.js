@@ -3,7 +3,7 @@ import { CloudEars } from "./ears.js";
 import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
 import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf } from "./moods.js";
-import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, getVoiceId, setVoiceId } from "./voice.js";
+import { Voice, getCloudKey, setCloudKey, KOKORO_VOICES, getKokoroVoice, setKokoroVoice, CLOUD_VOICES, MORE_VOICES, getVoiceId, setVoiceId } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -821,7 +821,8 @@ function fillVoices() {
   const select = $("voiceSelect");
   select.innerHTML = "";
   const instant = instantVoice();
-  for (const v of instant ? CLOUD_VOICES : KOKORO_VOICES) select.add(new Option(instant ? v.label : `${v.label} · free, slower`, v.id));
+  const cloud = serverInfo().tts ? [...CLOUD_VOICES, ...MORE_VOICES.map((v) => ({ id: v.id, label: `${v.label} (${v.about})` }))] : CLOUD_VOICES;
+  for (const v of instant ? cloud : KOKORO_VOICES) select.add(new Option(instant ? v.label : `${v.label} · free, slower`, v.id));
   select.value = instant ? getVoiceId() : getKokoroVoice();
   if (select.selectedIndex < 0) select.selectedIndex = 0;
 }

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Pick Medusa's voice</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 480px; padding: 20px 16px 120px; background: #07041a; color: #f4ecff; font: 16px/1.4 system-ui, sans-serif; }
+    h1 { margin: 0 0 4px; font-size: 24px; }
+    h2 { margin: 24px 0 8px; font-size: 16px; }
+    p { margin: 0; color: #c9bbea; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid #20e3d2; outline-offset: 2px; }
+    #depths { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    #depths button { min-height: 44px; border-radius: 10px; border: 1px solid #ffffff2a; background: #120a2c; font-weight: 600; }
+    #voices { display: grid; gap: 8px; }
+    #voices button { display: grid; grid-template-columns: 32px 1fr; align-items: center; width: 100%; min-height: 60px; padding: 8px 14px; text-align: left; border-radius: 12px; border: 1px solid #ffffff2a; background: #120a2c; }
+    #voices small { display: block; color: #c9bbea; font-size: 14px; }
+    [aria-pressed="true"] { border-color: #ff3d9e !important; background: #35124a !important; }
+    #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #0b0720; border-top: 1px solid #ffffff1f; }
+    #bar > div { max-width: 448px; margin: 0 auto; }
+    #use { width: 100%; min-height: 50px; border: 0; border-radius: 999px; background: #22c55e; color: #04210f; font-weight: 700; }
+    #use:disabled { background: #2a2147; color: #a99bd0; cursor: default; }
+    #msg { min-height: 22px; margin-top: 6px; text-align: center; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>Pick Medusa's voice</h1>
+  <p>Tap a voice to hear it. Turn your sound up.</p>
+  <h2>How deep?</h2>
+  <div id="depths"></div>
+  <h2>Voices</h2>
+  <div id="voices"></div>
+  <div id="bar"><div>
+    <button id="use" type="button" disabled>Tap a voice first</button>
+    <p id="msg" role="status"></p>
+  </div></div>
+  <script type="module">
+    import { MORE_VOICES, DEPTHS, getDepth, setDepth, getVoiceId, setVoiceId } from "./voice.js";
+    import { TRY_OUT } from "./moods.js";
+    import { BRAIN_URL } from "./config.js";
+    const $ = (id) => document.getElementById(id);
+    const base = ["localhost", "127.0.0.1"].includes(location.hostname) ? "" : BRAIN_URL;
+    const sounds = new Map();
+    let depth = getDepth();
+    let picked = MORE_VOICES.find((v) => v.id === getVoiceId()) || null;
+    let ctx, source, turn = 0;
+
+    const get = (id) => {
+      if (!sounds.has(id)) {
+        const job = fetch(`${base}api/tts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: TRY_OUT, voice: id }) })
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))));
+        job.catch(() => sounds.delete(id));
+        sounds.set(id, job);
+      }
+      return sounds.get(id);
+    };
+    async function play() {
+      if (!picked) return;
+      const mine = ++turn;
+      ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+      ctx.resume();
+      try { source?.stop(); } catch {}
+      $("msg").textContent = "";
+      try {
+        const buffer = await ctx.decodeAudioData((await get(picked.id)).slice(0));
+        if (mine !== turn) return;
+        source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.playbackRate.value = Number(depth);
+        source.connect(ctx.destination);
+        source.start();
+      } catch {
+        if (mine === turn) $("msg").textContent = "That one didn't load. Tap it again in a moment.";
+      }
+    }
+    function show() {
+      for (const b of $("depths").children) b.setAttribute("aria-pressed", String(b.dataset.id === depth));
+      for (const b of $("voices").children) b.setAttribute("aria-pressed", String(b.dataset.id === picked?.id));
+      const d = DEPTHS.find((x) => x.id === depth);
+      $("use").disabled = !picked;
+      $("use").textContent = picked ? `Use ${picked.label}${depth === "1" ? "" : `, ${d.label.toLowerCase()}`} on this phone` : "Tap a voice first";
+    }
+    for (const d of DEPTHS) {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: d.label });
+      b.dataset.id = d.id;
+      b.onclick = () => ((depth = d.id), show(), play());
+      $("depths").append(b);
+    }
+    for (const v of MORE_VOICES) {
+      const b = Object.assign(document.createElement("button"), { type: "button" });
+      b.dataset.id = v.id;
+      const words = document.createElement("span");
+      words.append(Object.assign(document.createElement("strong"), { textContent: v.label }), Object.assign(document.createElement("small"), { textContent: v.about }));
+      b.append(Object.assign(document.createElement("span"), { textContent: "▶" }), words);
+      b.onclick = () => ((picked = v), show(), play());
+      $("voices").append(b);
+    }
+    $("use").onclick = () => {
+      setVoiceId(picked.id);
+      setDepth(depth);
+      $("msg").replaceChildren("Saved. ", Object.assign(document.createElement("a"), { href: "./", textContent: "Call Medusa now", style: "color:#20e3d2" }));
+    };
+    show();
+  </script>
+</body>
+</html>

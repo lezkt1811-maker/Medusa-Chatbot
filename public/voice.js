@@ -47,6 +47,27 @@ export const CLOUD_VOICES = [
   { id: "autumn", label: "Autumn (soft, sultry)" },
   { id: "diana", label: "Diana (confident, sassy)" },
 ];
+// More voices from her own server. Groq doesn't have these.
+export const MORE_VOICES = [
+  { id: "pandora", label: "Pandora", about: "British, smooth and breathy" },
+  { id: "athena", label: "Athena", about: "British, mature and calm" },
+  { id: "helena", label: "Helena", about: "Warm, with a rasp" },
+  { id: "juno", label: "Juno", about: "Melodic and breathy" },
+  { id: "cora", label: "Cora", about: "Smooth and melodic" },
+  { id: "janus", label: "Janus", about: "Southern and smooth" },
+  { id: "theia", label: "Theia", about: "Australian, expressive" },
+  { id: "delia", label: "Delia", about: "Young, playful and breathy" },
+  { id: "ophelia", label: "Ophelia", about: "Lively and expressive" },
+];
+// How deep she sounds: played back a little slower, which also lowers the pitch.
+export const DEPTHS = [
+  { id: "1", label: "As is" },
+  { id: "0.93", label: "Deeper" },
+  { id: "0.87", label: "Deepest" },
+];
+const DEPTH_STORE = "medusa.depth";
+export const getDepth = () => (DEPTHS.some((d) => d.id === store.get(DEPTH_STORE)) ? store.get(DEPTH_STORE) : "1");
+export const setDepth = (v) => store.set(DEPTH_STORE, v === "1" ? "" : v);
 
 // ---------------- Kokoro (free, in-browser) ----------------
 export const KOKORO_VOICES = [
@@ -375,7 +396,7 @@ export class Voice {
           : await fetch("https://api.groq.com/openai/v1/audio/speech", {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Bearer ${getCloudKey()}` },
-              body: JSON.stringify({ model: CLOUD_MODEL, voice, input: text, response_format: "wav" }),
+              body: JSON.stringify({ model: CLOUD_MODEL, voice: CLOUD_VOICES.some((v) => v.id === voice) ? voice : DEFAULT_VOICE_ID, input: text, response_format: "wav" }),
               signal,
             });
     } catch (err) {
@@ -432,6 +453,8 @@ export class Voice {
 
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
+    const rate = (item.rate = item.engine === "cloud" ? Number(getDepth()) : 1);
+    source.playbackRate.value = rate;
     source.connect(this.analyser);
     item.source = source;
     source.onended = () => {
@@ -444,7 +467,7 @@ export class Voice {
     item.cb.onstart?.();
     source.start();
     item.startedAt = this.ctx.currentTime;
-    item.duration = buffer.duration;
+    item.duration = buffer.duration / rate;
     this.trackLevel(item);
   }
 
@@ -472,7 +495,7 @@ export class Voice {
     const tick = () => {
       if (this.playing !== item) return;
       if (item.track) {
-        const now = this.ctx.currentTime - item.startedAt - delay;
+        const now = (this.ctx.currentTime - item.startedAt - delay) * item.rate;
         const { jaw, tongue, ...shape } = item.track.at(now);
         item.cb.onprogress?.(item.track.progress(now));
         item.cb.onlevel?.(jaw, { ...shape, tongueUp: tongue, synced: true });

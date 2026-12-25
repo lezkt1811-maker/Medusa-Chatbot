@@ -23,7 +23,9 @@ const GEMINI_MODELS = [
 const BACKUP_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const HEARING_MODEL = "@cf/openai/whisper-large-v3-turbo";
 const VOICE_MODEL = "@cf/deepgram/aura-1"; // answers in about half a second
-const VOICES = { hannah: "luna", autumn: "asteria", diana: "hera" };
+const VOICE_MODEL_2 = "@cf/deepgram/aura-2-en"; // newer, more expressive, just as quick, twice the allowance
+const VOICES = { hannah: "luna", autumn: "asteria", diana: "hera", athena: "athena" };
+const VOICES_2 = new Set(["pandora", "helena", "juno", "cora", "janus", "theia", "delia", "ophelia"]);
 // Her voice and her brain share one free daily allowance (10,000 neurons), and the voice uses it
 // fastest: about 1,364 per 1,000 letters; a reply takes about 25 to think up. This many letters a
 // day leaves enough for her to keep thinking. Lines she says to everyone are kept, so they're free.
@@ -285,18 +287,20 @@ async function say(request, env, ctx, cors, json) {
   if (!text) return json({ error: { message: "text is required" } }, 400);
   const rest = (why = "resting") => json({ error: { message: `Instant voice is ${why}` } }, 429);
   const sound = (data) => new Response(data, { headers: { ...cors, "Content-Type": "audio/mpeg" } });
-  const speaker = Object.hasOwn(VOICES, String(body.voice)) ? VOICES[body.voice] : VOICES.hannah;
+  const newer = VOICES_2.has(body.voice);
+  const speaker = newer ? body.voice : Object.hasOwn(VOICES, String(body.voice)) ? VOICES[body.voice] : VOICES.hannah;
+  const cost = text.length * (newer ? 2 : 1);
   const fixed = FIXED_LINES.has(text);
-  const line = `${speaker}|${text}`;
+  const line = `${newer ? "2:" : ""}${speaker}|${text}`;
   const kept = fixed && (await keptLine(env, line));
   if (kept) return sound(kept);
   if (resting(VOICE_MODEL)) return rest("used up");
-  const count = lettersUsed(env, text.length);
+  const count = lettersUsed(env, cost);
   // Well under the limit: count and speak at the same time. Near it, or unsure: count first.
-  const room = spoken.day === new Date().toISOString().slice(0, 10) && spoken.letters + text.length < VOICE_LETTERS_A_DAY - 500;
+  const room = spoken.day === new Date().toISOString().slice(0, 10) && spoken.letters + cost < VOICE_LETTERS_A_DAY - 500;
   if (!room && (await count) > VOICE_LETTERS_A_DAY) return rest("used up");
   try {
-    const res = await env.AI.run(VOICE_MODEL, { text, speaker }, { returnRawResponse: true });
+    const res = await env.AI.run(newer ? VOICE_MODEL_2 : VOICE_MODEL, { text, speaker }, { returnRawResponse: true });
     if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
     if (!fixed) {
       ctx?.waitUntil?.(count);

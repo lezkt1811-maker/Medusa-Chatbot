@@ -109,8 +109,10 @@ export const goodRemark = (text) => !!text && !/\bPASS\b/.test(text) && !GUESSIN
 /** Said the instant you finish talking, while her real answer is on its way. Neutral, so they suit a silly question and a sad one. */
 export const THINKING_ALOUD = ["Hmm, okay.", "Mm, let me think.", "Okay, hold on.", "Hmm, let me look."];
 export const sentencesOf = (text) => text.match(/[^.!?]+[.!?]+/g).map((s) => s.trim());
+/** What each voice says on the page where they can be heard side by side (voices.html). */
+export const TRY_OUT = "Oh, hi! You didn't turn to stone. I love that for us.";
 /** Lines she says to everyone. The Worker keeps their sound, so they're instant and use none of the daily allowance. */
-export const FIXED_LINES = new Set([...Object.values(MODES).flatMap((m) => sentencesOf(m.greeting)), ...THINKING_ALOUD]);
+export const FIXED_LINES = new Set([...Object.values(MODES).flatMap((m) => sentencesOf(m.greeting)), ...THINKING_ALOUD, TRY_OUT]);
 
 /** What stands in for the caller's turn when Medusa speaks up by herself. */
 export const IDLE_TURN = "(The caller is quiet.)";

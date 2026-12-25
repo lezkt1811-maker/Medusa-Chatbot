@@ -68,6 +68,7 @@ public/index.html  The video-call screen
 public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-picture)
 public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, blinking, glowing eyes, rippling serpents)
 public/medusa.jpg  Medusa's portrait
+public/voices.html Hear all her voices side by side and pick one
 public/voice.js    Her voice: instant Groq Orpheus voice (free key) or the free Kokoro voice (never robotic)
 public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
 public/ears.js     Listening in Brave/Firefox: detects speech and transcribes it with Groq Whisper
