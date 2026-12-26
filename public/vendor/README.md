@@ -5,3 +5,6 @@
 
 It is served from this site rather than a CDN because the multi-threaded voice engine starts its
 helper threads from this file's own URL, and browsers only allow that for same-origin files.
+
+One change was made to it: `globalThis.__voiceThreads`, if set, decides how many processor cores the voice
+engine uses (it is set in `../kokoro-worker.js`). If you replace this file, make that change again.

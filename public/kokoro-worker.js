@@ -21,6 +21,11 @@ self.fetch = async (input, init) => {
   return realFetch(input, init);
 };
 
+// Left to itself the voice engine uses half the processor cores, at most four. On small devices that
+// made her pause between sentences, so she takes all but one (see vendor/README.md).
+const CORES = navigator.hardwareConcurrency || 2;
+const threadsFor = (n) => Math.min(4, Math.max(1, n - 1));
+
 let tts = null;
 let loading = null;
 let queue = [];
@@ -28,7 +33,10 @@ let busy = false;
 
 self.onmessage = (e) => {
   const msg = e.data;
-  if (msg.type === "load") load(msg.engine, msg.like);
+  if (msg.type === "load") {
+    self.__voiceThreads = self.crossOriginIsolated ? msg.cores || threadsFor(CORES) : 1;
+    load(msg.engine, msg.like);
+  }
   else if (msg.type === "speak") {
     queue.push(msg);
     pump();
@@ -138,7 +146,7 @@ function load(engine, like) {
       if (like && likeness(made.shape, like.shape) < 0.85) throw new Error("sounds wrong");
       if (like && made.ms >= like.ms * 0.8) throw new Error("not faster");
       tts = made.engine;
-      self.postMessage({ type: "ready", engine, device: VERSIONS[engine].device, threads: self.crossOriginIsolated ? navigator.hardwareConcurrency : 1, warmupMs: made.ms, shape: made.shape });
+      self.postMessage({ type: "ready", engine, device: VERSIONS[engine].device, threads: self.__voiceThreads, warmupMs: made.ms, shape: made.shape });
       pump();
     } catch (err) {
       self.postMessage({ type: "error", engine, message: String(err?.message || err), isolated: self.crossOriginIsolated });

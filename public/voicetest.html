@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Medusa · Voice speed test</title>
+<script>
+    // Enable multi-core voice generation (see coi-sw.js). Chromium browsers only, since they
+    // support the "credentialless" mode this relies on. Reloads once, on the very first visit.
+    (() => {
+      try {
+        if (window.crossOriginIsolated || !window.isSecureContext || !("serviceWorker" in navigator)) return;
+        if (!navigator.userAgentData || localStorage.getItem("medusa.noIsolation")) return;
+        navigator.serviceWorker.register("coi-sw.js").then(() => {
+          if (navigator.serviceWorker.controller) return; // controlled but not isolated: don't loop
+          navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (!sessionStorage.getItem("medusa.coiReloaded")) {
+              sessionStorage.setItem("medusa.coiReloaded", "1");
+              location.reload();
+            }
+          });
+        });
+      } catch {}
+    })();
+  </script>
+<style>
+  body { margin: 0; padding: 24px 18px 60px; background: #07041a; color: #f4ecff; font: 17px/1.5 system-ui, sans-serif; max-width: 640px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  button { min-height: 52px; padding: 0 26px; border: 0; border-radius: 999px; background: #ff3d9a; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: 0.5; }
+  #now { min-height: 1.6em; color: #ffc46b; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 8px 10px 0; border-bottom: 1px solid #ffffff22; vertical-align: top; }
+  #verdict { font-weight: 700; font-size: 19px; }
+</style>
+</head>
+<body>
+<h1>Medusa's voice speed test</h1>
+<p>This measures how fast this phone can think up and speak her words. It takes one or two minutes and makes no sound. Keep this page open while it runs.</p>
+<button id="go">Start the test</button>
+<p id="now"></p>
+<p id="verdict"></p>
+<table id="out" hidden><thead><tr><th>Part</th><th>Result</th></tr></thead><tbody></tbody></table>
+<script type="module">
+import { BRAIN_URL } from "./config.js";
+const $ = (id) => document.getElementById(id);
+const LINES = ["That's a pattern.", "What did he actually do when he canceled?", "A boundary says what you will do, not what you hope someone else will do."];
+const row = (a, b) => {
+  $("out").hidden = false;
+  const r = $("out").tBodies[0].insertRow();
+  r.insertCell().textContent = a;
+  r.insertCell().textContent = b;
+};
+async function brain() {
+  const t0 = performance.now();
+  const res = await fetch(BRAIN_URL + "api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ history: [{ role: "user", content: "He keeps canceling on me. What am I not seeing?" }], style: { mode: "oracle", humor: "medium" } }),
+  });
+  const reader = res.body.getReader();
+  const first = await reader.read();
+  const t1 = performance.now();
+  if (first.done) throw new Error("no answer");
+  while (!(await reader.read()).done);
+  return [t1 - t0, performance.now() - t0];
+}
+function engine(name, cores) {
+  return new Promise((resolve) => {
+    const w = new Worker(new URL("./kokoro-worker.js", import.meta.url), { type: "module" });
+    const t0 = performance.now();
+    const made = [];
+    let i = 0;
+    let sent = 0;
+    const done = (r) => (clearTimeout(timer), w.terminate(), resolve(r));
+    const timer = setTimeout(() => done({ error: "took too long" }), 150000);
+    const next = () => ((sent = performance.now()), w.postMessage({ type: "speak", id: i, text: LINES[i], speed: 0.8 }));
+    w.onerror = (e) => done({ error: e.message || "didn't start" });
+    w.onmessage = ({ data: m }) => {
+      if (m.type === "progress") $("now").textContent = `Loading her voice… ${m.progress}%`;
+      else if (m.type === "error" || m.type === "audio-error") done({ error: m.message });
+      else if (m.type === "ready") ((made.load = performance.now() - t0), next());
+      else if (m.type === "audio") {
+        made.push({ work: (performance.now() - sent) / 1000, sound: m.data.length / m.sr });
+        if (++i < LINES.length) next();
+        else done({ load: made.load, made });
+      }
+    };
+    w.postMessage({ type: "load", engine: name, cores });
+  });
+}
+const s = (ms) => (ms / 1000).toFixed(1) + " s";
+$("go").addEventListener("click", async () => {
+  $("go").disabled = true;
+  $("out").tBodies[0].replaceChildren();
+  $("verdict").textContent = "";
+  const n = navigator.hardwareConcurrency || 2;
+  row("This device", `${n} processor cores · all usable: ${self.crossOriginIsolated ? "yes" : "no"} · graphics chip: ${navigator.gpu ? "yes" : "no"}`);
+  $("now").textContent = "Asking her a question…";
+  try {
+    const [a, b] = await brain();
+    row("Thinking", `first words after ${s(a)}, all of them after ${s(b)}`);
+  } catch (e) {
+    row("Thinking", `couldn't be measured (${e.message})`);
+  }
+  const tests = [["Voice, half the cores (before)", "cpu", Math.min(4, Math.ceil(n / 2))], ["Voice, more cores (now)", "cpu", Math.min(4, Math.max(1, n - 1))]];
+  if (tests[0][2] === tests[1][2]) tests.shift();
+  if (n > 5) tests.push(["Voice, 6 cores", "cpu", 6]);
+  if (navigator.gpu) tests.push(["Voice, graphics chip", "gpu"]);
+  let best = Infinity;
+  for (const [label, name, cores] of tests) {
+    $("now").textContent = `Measuring: ${label}…`;
+    const r = await engine(name, cores);
+    if (r.error) {
+      row(label, `not usable here (${String(r.error).slice(0, 80)})`);
+      continue;
+    }
+    const work = r.made.reduce((t, m) => t + m.work, 0) / r.made.reduce((t, m) => t + m.sound, 0);
+    best = Math.min(best, work);
+    row(label, `${work.toFixed(2)} s of work per second of speech · lines: ${r.made.map((m) => `${m.work.toFixed(1)}→${m.sound.toFixed(1)}`).join(", ")} · start ${s(r.load)}`);
+  }
+  $("now").textContent = "Done. Take a screenshot of this page.";
+  $("verdict").textContent = best < 0.7 ? "Fast enough: she can talk without gaps." : best < 1 ? "Just fast enough: small gaps are possible." : "Too slow here: she makes speech slower than she says it, so there will be gaps.";
+});
+</script>
+</body>
+</html>
