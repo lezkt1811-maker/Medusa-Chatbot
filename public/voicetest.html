@@ -104,7 +104,7 @@ $("go").addEventListener("click", async () => {
   } catch (e) {
     row("Thinking", `couldn't be measured (${e.message})`);
   }
-  const tests = [["Voice, half the cores (before)", "cpu", Math.min(4, Math.ceil(n / 2))], ["Voice, more cores (now)", "cpu", Math.min(4, Math.max(1, n - 1))]];
+  const tests = [["Voice, half the cores (before)", "cpu", Math.min(4, Math.ceil(n / 2))], ["Voice, more cores (now)", "cpu", n < 3 ? n : Math.min(4, n - 1)]];
   if (tests[0][2] === tests[1][2]) tests.shift();
   if (n > 5) tests.push(["Voice, 6 cores", "cpu", 6]);
   if (navigator.gpu) tests.push(["Voice, graphics chip", "gpu"]);

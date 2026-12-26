@@ -22,9 +22,9 @@ self.fetch = async (input, init) => {
 };
 
 // Left to itself the voice engine uses half the processor cores, at most four. On small devices that
-// made her pause between sentences, so she takes all but one (see vendor/README.md).
+// made her pause between sentences, so she takes nearly all of them (see vendor/README.md).
 const CORES = navigator.hardwareConcurrency || 2;
-const threadsFor = (n) => Math.min(4, Math.max(1, n - 1));
+const threadsFor = (n) => (n < 3 ? n : Math.min(4, n - 1));
 
 let tts = null;
 let loading = null;

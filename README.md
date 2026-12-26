@@ -15,9 +15,11 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **🔮 Read my wheel.** Add 2 StarChart13 screenshots (planet list and wheel) and she reads the chart. The exact placements come from the list; signs, crowded houses and aspects are worked out by code (`public/chart.js`). Pictures are read once and not stored.
 - **True-sky knowledge.** The 13-sign dates and 13-house system from starchart13.com, precession, Medusa's own story, the serpent in women's sacred history, and which constellation the Sun is in today.
 
+- **🪞 Medusa's Reflection.** One insight and one question a day, chosen by the date from 84 in `public/reflections.js` (12 weeks before the first one returns). Visitors can hear it, talk to her about it, share it, keep favorites and look back 30 days. No account: favorites stay in the visitor's own browser. `public/?reflection` opens it directly. The recordings are in `public/voice/reflections/`; a reflection without one is spoken by the voice on the visitor's device.
+- **Links that fit the talk.** When someone asks about their chart, a reading, Ophiuchus, the 13th house or Lilith and Eve, one small link appears under her words (`public/resources.js`). Never when someone is hurting, afraid or short of money, and never on the live show page. Links carry `utm_source=medusa`.
 - **One voice, always.** "Heart", the warm, clear American woman who narrates Katy's book, The Bonobo Code. It's made on the visitor's own device (about 96 MB, downloaded once from `public/vendor/heart/`), so it's free, never runs out and never changes. Her hello and quick reactions are recorded in `public/voice/` at seven speeds (the Speed slider at the top of the screen); after changing those lines in `moods.js`, record them again. Never a British accent.
 
-**Free to run, and visitors need no key.** A free Cloudflare Worker (`worker/medusa-worker.js`) is her brain and ears. She thinks with Google Gemini's free tier; when that reaches its limit she switches to Cloudflare's own free AI. If the Worker can't be reached, the page falls back to asking the visitor for their own free Groq key.
+**Free to run, and visitors need no key.** A free Cloudflare Worker (`worker/medusa-worker.js`) is her brain and ears. She thinks with Cloudflare's own free AI. (She can use Google Gemini's free tier first, if a key is added; as of December 2026 none is.) If the Worker can't be reached, the page falls back to asking the visitor for their own free Groq key.
 
 ## Try it
 
@@ -26,7 +28,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 ## The Worker
 
 - **Gemini is optional** (only for thinking, not her voice). **Where the key goes:** Cloudflare dashboard → Workers → `medusa-chatbot` → Settings → Variables and Secrets → Add → type **Secret**, name `GEMINI_API_KEY`. Never put it in this repo. Until it's there she uses Cloudflare's free AI.
-- **Her voice needs no key.** It uses the `medusa-voice` database to count spoken letters, so talking can't use up the allowance she thinks with. Change `VOICE_LETTERS_A_DAY` in the Worker to give her more.
+- **Her voice needs no key and no server.** It's made on the visitor's device. How fast a device can do that decides whether there are gaps between sentences: open `public/voicetest.html` on it to measure. (The Worker's `/api/tts` is no longer used by the page.)
 - **Free limits still exist.** There is no session timer, but both free tiers have daily limits shared by all visitors. Gemini's reset at midnight Pacific; Cloudflare's (10,000 "neurons" a day) at midnight UTC.
 - **Staying at $0:** keep billing off in the Google project that holds the key.
 - **Privacy:** Google may review and use free-tier chats, so the page tells visitors not to share private details. Google's terms also require adult users, and don't allow the free tier for visitors in the EEA, UK and Switzerland; the Worker sends those visitors to Cloudflare's AI.
@@ -74,6 +76,9 @@ public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
 public/ears.js     Listening in Brave/Firefox: detects speech and transcribes it with Groq Whisper
 public/lips.js     Lip-sync: turns speech sounds + audio into timed mouth shapes
 public/mesh.js     Moves the painted face smoothly on the graphics chip
+public/reflections.js  Medusa's Reflection: the daily list and which day gets which
+public/resources.js  Which page of Katy's fits the conversation
+public/voicetest.html  Measures thinking and voice speed on a device
 public/say.js      How she pronounces things (Ophiuchus, years, 13-sign); add words here
 public/app.js      Call loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```

@@ -3,6 +3,8 @@ import { CloudEars } from "./ears.js";
 import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
 import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf, LIVE_GREETING } from "./moods.js";
+import { resourceFor } from "./resources.js";
+import { REFLECTIONS, dayKey, indexFor, reflection, earlierDays, dayName } from "./reflections.js";
 import { Voice, getCloudKey, setCloudKey, getSpeed } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -458,6 +460,8 @@ async function sendUserMessage(text) {
   mayRemark = true;
 
   history.push({ role: "user", content: text });
+  $("hint").hidden = true;
+  sinceOffer++;
   capYou.textContent = text;
   capHer.textContent = "";
   spokenSoFar = "";
@@ -514,6 +518,7 @@ async function sendUserMessage(text) {
       abortCtrl = null;
       history.push({ role: "assistant", content: replyText.trim() || "…" });
       replyDone = true;
+      offerPage();
       maybeBackToListening();
     }
   } catch (err) {
@@ -534,6 +539,21 @@ async function sendUserMessage(text) {
     else setState("idle");
   }
 }
+
+// ---------- a page that fits the talk ----------
+let offered = new Set(); // what this call has already offered
+let sinceOffer = 99; // turns since then
+function offerPage() {
+  if (LIVE) return;
+  const r = resourceFor(history, offered, sinceOffer);
+  if (!r) return;
+  offered.add(r.id);
+  sinceOffer = 0;
+  $("hint").textContent = r.label;
+  $("hint").href = r.url;
+  $("hint").hidden = false;
+}
+$("hint").addEventListener("click", (e) => e.stopPropagation()); // opening it doesn't interrupt her
 
 // ---------- speaking up by herself ----------
 // After a stretch of quiet she makes one remark, then waits until the caller has said something.
@@ -600,7 +620,9 @@ function tick() {
   $("timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-async function startCall({ showChart = false } = {}) {
+async function startCall({ showChart = false, about = null } = {}) {
+  offered = new Set();
+  sinceOffer = 99;
   inCall = true;
   voice.inCall = true;
   voice.unlock(); // we're inside the tap, so audio may start
@@ -616,6 +638,12 @@ async function startCall({ showChart = false } = {}) {
     { role: "user", content: "(The caller has just joined the video call.)" },
     { role: "assistant", content: greeting() },
   ];
+  if (about) {
+    history = [
+      { role: "user", content: "(The caller has just read your daily reflection and wants to talk about it.)" },
+      { role: "assistant", content: `${about.insight} ${about.question}` },
+    ];
+  }
   micOn = canHear() && !LIVE;
   call.classList.toggle("mic-on", micOn);
   $("micBtn").setAttribute("aria-pressed", String(micOn));
@@ -633,7 +661,8 @@ async function startCall({ showChart = false } = {}) {
   if (showChart) {
     history = [];
     sendUserMessage(CHART_MESSAGE);
-  } else sentencesOf(greeting()).forEach((s) => speak(s));
+  } else if (about) [about.insight, about.question].forEach((s) => speak(s));
+  else sentencesOf(greeting()).forEach((s) => speak(s));
   if (LIVE) stageOn();
   else if (!canHear()) note("This browser can't hear you · add a free Groq key in ⚙️, or type", 9000, true);
 }
@@ -652,6 +681,7 @@ function endCall() {
   $("callBtn").title = "Call Medusa";
   toggleCamera(false);
   openTyping(false);
+  $("hint").hidden = true;
   capYou.textContent = "";
   capHer.textContent = "Call ended. Trust what you saw.";
   setState("idle");
@@ -767,11 +797,11 @@ function openTyping(open) {
 }
 
 // ---------- controls ----------
-$("callBtn").addEventListener("click", async () => {
-  if (inCall) return endCall();
-  if ((await detectMode()) === "browser" && !getKey() && !getCloudKey()) return askForKey(startCall);
-  startCall();
-});
+async function beginCall(how) {
+  if ((await detectMode()) === "browser" && !getKey() && !getCloudKey()) return askForKey(() => startCall(how));
+  startCall(how);
+}
+$("callBtn").addEventListener("click", () => (inCall ? endCall() : beginCall()));
 
 // ---------- API key (GitHub Pages / static hosting only) ----------
 let afterKey = null;
@@ -981,6 +1011,114 @@ document.querySelector(".tile.medusa").addEventListener("click", () => (LIVE && 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") interruptAndListen();
 });
+
+// ---------- Medusa's Reflection ----------
+// One a day, chosen by the date (reflections.js). What a visitor keeps stays in their own browser.
+let open = null; // the reflection on screen: { index, topic, insight, question, day }
+const keptList = () => {
+  try {
+    const l = JSON.parse(saved("medusa.kept", "[]"));
+    return Array.isArray(l) ? l.filter((i) => Number.isInteger(i) && i >= 0 && i < REFLECTIONS.length) : [];
+  } catch {
+    return [];
+  }
+};
+const onDay = (day) => ({ ...reflection(indexFor(day)), day });
+function hushReflection() {
+  $("reflectHear").textContent = "▶ Hear her";
+  if (!inCall) voice.cancel();
+}
+function showReflection(r) {
+  hushReflection();
+  open = r;
+  $("reflectOne").hidden = false;
+  $("reflectList").hidden = true;
+  $("reflectWhen").textContent = [r.day && dayName(r.day), r.topic].filter(Boolean).join(" · ");
+  $("reflectSays").textContent = r.insight;
+  $("reflectAsks").textContent = r.question;
+  $("reflectFine").textContent = r.day === dayKey() ? "A new one is here every day." : "";
+  showKept();
+}
+function showKept() {
+  const on = keptList().includes(open.index);
+  $("reflectKeep").setAttribute("aria-pressed", String(on));
+  $("reflectKeep").textContent = on ? "♥ Kept" : "♡ Keep";
+}
+function showTab(tab) {
+  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
+  if (tab === "today") return showReflection(onDay(dayKey()));
+  hushReflection();
+  $("reflectOne").hidden = true;
+  const items = tab === "kept" ? keptList().reverse().map(reflection) : earlierDays().map(onDay);
+  $("reflectList").hidden = !items.length;
+  $("reflectList").replaceChildren(
+    ...items.map((r) => {
+      const b = Object.assign(document.createElement("button"), { type: "button" });
+      b.append(Object.assign(document.createElement("small"), { textContent: r.day ? `${dayName(r.day, { weekday: "short", month: "short", day: "numeric" })} · ${r.topic}` : r.topic }), r.question);
+      b.addEventListener("click", () => showReflection(r));
+      return b;
+    }),
+  );
+  $("reflectFine").textContent = items.length
+    ? tab === "kept" ? "Kept in this browser only. Nobody else can see them." : "The last thirty days."
+    : tab === "kept" ? "Tap Keep on a reflection and it will wait for you here." : "Today is the first one. Tomorrow it will be waiting for you here.";
+}
+function newToday() {
+  $("reflectNew").hidden = saved("medusa.reflected") === dayKey();
+}
+function openReflection(day = dayKey()) {
+  voice.loadReflections();
+  showTab("today");
+  if (day !== dayKey() && earlierDays().includes(day)) showReflection(onDay(day));
+  keep("medusa.reflected", dayKey());
+  newToday();
+  if (!$("reflectDialog").open) $("reflectDialog").showModal();
+}
+$("reflectBtn").addEventListener("click", () => openReflection());
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+$("reflectDialog").addEventListener("close", hushReflection);
+$("reflectHear").addEventListener("click", async () => {
+  if ($("reflectHear").textContent !== "▶ Hear her") return hushReflection();
+  voice.unlock(); // we're inside the tap, so audio may play
+  $("reflectHear").textContent = "■ Stop";
+  const r = open;
+  await voice.loadReflections();
+  if (open !== r || inCall || !$("reflectDialog").open || $("reflectHear").textContent !== "■ Stop") return;
+  const onlevel = (level, shape) => medusa.setLevel(level, shape);
+  voice.speak(r.insight, { onlevel });
+  voice.speak(r.question, { onlevel, onend: hushReflection });
+});
+$("reflectKeep").addEventListener("click", () => {
+  const list = keptList();
+  keep("medusa.kept", JSON.stringify(list.includes(open.index) ? list.filter((i) => i !== open.index) : [...list, open.index]));
+  showKept();
+});
+$("reflectShare").addEventListener("click", async () => {
+  const url = `${location.origin}${location.pathname}?reflection${open.day ? `=${open.day}` : ""}`;
+  const text = `“${open.insight} ${open.question}” · Medusa`;
+  try {
+    if (navigator.share) return await navigator.share({ title: "Medusa's Reflection", text, url });
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    $("reflectShare").textContent = "Copied ✓";
+  } catch (err) {
+    if (err.name === "AbortError") return; // they changed their mind
+    $("reflectShare").textContent = "Couldn't copy";
+  }
+  setTimeout(() => ($("reflectShare").textContent = "Share"), 2500);
+});
+$("reflectTalk").addEventListener("click", async () => {
+  const about = open;
+  voice.unlock();
+  $("reflectDialog").close();
+  await voice.loadReflections();
+  beginCall({ about });
+});
+document.addEventListener("visibilitychange", newToday); // the day may have changed since they last looked
+newToday();
+if (!LIVE) {
+  const asked = new URLSearchParams(location.search).get("reflection");
+  if (asked !== null) openReflection(asked || undefined);
+}
 
 // ---------- live show ----------
 // Viewers' comments wait their turn, so she's never cut off by the next one.

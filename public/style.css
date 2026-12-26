@@ -330,3 +330,40 @@ body:not(.byok) .anthropic-field, body.byok .server-field { display: none; }
   .top-right { gap: 6px; }
 }
 @media (max-width: 350px) { #moodName { display: none; } }
+
+/* ---------- Medusa's Reflection ---------- */
+.reflect-btn { position: absolute; z-index: 4; left: 50%; bottom: 174px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.reflect-btn .new { padding: 1px 8px; border-radius: 999px; background: var(--neon-pink); font-size: 11.5px; }
+.reflect-btn .new[hidden] { display: none; }
+.call:not(.in-call) .tile.medusa { --controls: 222px; }
+.call.in-call .reflect-btn, .show .reflect-btn, .show .hint { display: none !important; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0 18px; }
+.tabs button, .reflect-do button {
+  min-height: 44px; border-radius: 999px; border: 1px solid #ffffff2a; background: #0b0720; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.tabs button[aria-pressed="true"], .reflect-do button[aria-pressed="true"] { border-color: var(--neon-pink); background: #35124a; }
+.reflect button:focus-visible { outline: 2px solid var(--neon-teal); outline-offset: 2px; }
+.reflect .reflect-when { margin-bottom: 8px; color: var(--neon-amber); font-size: 13px; font-weight: 600; }
+.reflect .reflect-says { font-size: 19px; line-height: 1.45; color: #fff; text-wrap: pretty; }
+.reflect .reflect-asks { font-size: 17px; line-height: 1.45; color: var(--neon-teal); text-wrap: pretty; margin-bottom: 20px; }
+.reflect-do button { padding: 0 4px; white-space: nowrap; }
+.reflect-do { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px; }
+.reflect-talk { width: 100%; min-height: 48px; margin: 10px 0 14px; border: 0; border-radius: 999px; background: var(--neon-pink); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.reflect-list { display: grid; gap: 8px; max-height: 46vh; overflow-y: auto; margin-bottom: 14px; }
+.reflect-list[hidden] { display: none; }
+.reflect-list button {
+  padding: 12px 14px; border-radius: 12px; border: 1px solid #ffffff2a; background: #0b0720; color: var(--text); font: inherit; font-size: 15px; line-height: 1.4; text-align: left; cursor: pointer;
+}
+.reflect-list small { display: block; color: var(--muted); font-size: 13px; }
+.reflect .fine:empty { display: none; }
+
+/* one page that fits the talk, just above the buttons */
+.hint {
+  position: absolute; z-index: 5; left: 50%; bottom: 174px; transform: translateX(-50%); display: flex; align-items: center; min-height: 40px; padding: 0 16px;
+  border-radius: 999px; border: 1px solid var(--neon-teal); background: #0b0720e6; color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+.hint[hidden] { display: none; }
+.hint:focus-visible { outline: 2px solid var(--neon-pink); outline-offset: 3px; }
+.call.in-call:has(.hint:not([hidden])) .tile.medusa { --controls: 222px; }
+.call:has(.type-form:not([hidden])) .hint { bottom: 196px; }
+.call.in-call:has(.type-form:not([hidden])):has(.hint:not([hidden])) .tile.medusa { --controls: 242px; }

@@ -13,6 +13,7 @@ import { makeTrack } from "./lips.js";
 const CLOUD_KEY_STORE = "medusa.groqKey";
 const MAX_CHARS = 120; // longer sentences are made in pieces, so she starts sooner
 const WAIT_FOR_VOICE = 6000; // ms to hold a sentence while her voice downloads, before captions take over
+const LEAD_MAX = 3000; // ms she may wait before her first word so that she can finish without a gap
 const STUCK_VOICE = 15000; // ms to wait for one line before moving on with captions
 
 let memory = {};
@@ -249,6 +250,7 @@ class KokoroClient {
 
 // Lines recorded ahead of time: what she says -> { file, phonemes }
 let recorded = {};
+const REFLECTIONS_AT = 80; // the daily reflections are recorded at this speed only
 const LINES_URL = new URL("./voice/", import.meta.url);
 const recordedReady = fetch(new URL("lines.json", LINES_URL), { cache: "no-cache" })
   .then((r) => (r.ok ? r.json() : {}))
@@ -265,6 +267,8 @@ export class Voice {
     this.onError = null;
     this.timers = new Set();
     this.lines = new Map(); // recorded line -> its sound
+    this.pace = 0; // seconds of work per second of speech on this device, as last measured
+    this.midTurn = false; // she has started talking and hasn't run out of lines yet
     this.kokoro = new KokoroClient();
     this.kokoro.inCall = () => this.kokoro.busy;
   }
@@ -278,7 +282,18 @@ export class Voice {
   /** Gets her recorded lines ready in the background. */
   async fetchLines() {
     await recordedReady;
-    for (const text of Object.keys(recorded)) this.recording(text).catch(() => {});
+    for (const text of Object.keys(recorded)) if (!recorded[text].at) this.recording(text).catch(() => {});
+  }
+  /** Her recorded reflections: the list is fetched once, each sound only when it's wanted. */
+  loadReflections() {
+    return (this.reflections ||= Promise.all([recordedReady, fetch(new URL("reflections/lines.json", LINES_URL)).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`reflections ${r.status}`))))])
+      .then(([, l]) => {
+        for (const text in l) recorded[text] ||= { ...l[text], at: REFLECTIONS_AT };
+      })
+      .catch((err) => {
+        this.reflections = null; // she can still make the sound herself
+        console.warn(err);
+      }));
   }
   /** Changes how fast she talks, from her next sentence on. */
   setSpeed(percent) {
@@ -289,7 +304,7 @@ export class Voice {
   }
   recording(text) {
     if (!this.lines.has(text)) {
-      const sound = fetch(new URL(`${getSpeed()}/${recorded[text].file}`, LINES_URL)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`recorded line ${r.status}`))));
+      const sound = fetch(new URL(`${recorded[text].at ? "reflections" : getSpeed()}/${recorded[text].file}`, LINES_URL)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`recorded line ${r.status}`))));
       sound.catch(() => this.lines.get(text) === sound && this.lines.delete(text));
       this.lines.set(text, sound);
     }
@@ -341,7 +356,7 @@ export class Voice {
     item.silent = !this.ctx || (this.kokoro.failed && !(text in recorded));
     // The sound is made ahead of its turn, and her lip movements are worked out with it.
     item.ready = item.silent ? Promise.resolve(null) : this.sound(text);
-    item.ready.catch(() => {}); // handled when it's this item's turn
+    item.ready.then((b) => (item.length = b?.duration || 0)).catch(() => {}); // trouble is handled when it's this item's turn
     this.queue.push(item);
     if (!this.playing) this.playNext();
   }
@@ -349,6 +364,7 @@ export class Voice {
   cancel() {
     for (const item of this.queue) item.ctrl.abort();
     this.queue = [];
+    this.midTurn = false;
     if (this.playing) {
       this.playing.ctrl.abort();
       try {
@@ -432,7 +448,10 @@ export class Voice {
   async sound(text) {
     let buffer = null;
     let phonemes = "";
-    if (text in recorded) {
+    // A reflection at another speed is made fresh, where that's quick; otherwise the recording is used.
+    const { at } = recorded[text] || {};
+    const fresh = at && at !== getSpeed() && this.kokoro.ready && this.pace && this.pace < 0.8;
+    if (text in recorded && !fresh) {
       phonemes = recorded[text].phonemes;
       buffer = await this.recording(text).then((b) => this.ctx.decodeAudioData(b.slice(0))).catch(() => null); // decoding empties the copy it's given
     }
@@ -441,6 +460,7 @@ export class Voice {
       const made = await this.kokoro.generate(text);
       buffer = this.trimmed(made.data, made.sr);
       phonemes = made.phonemes;
+      if (made.slowness) this.pace = this.pace ? this.pace * 0.6 + made.slowness * 0.4 : made.slowness;
       console.info(`Medusa: ${made.slowness?.toFixed(2)}s of work per second of speech (${this.kokoro.engine})`);
     }
     try {
@@ -452,10 +472,25 @@ export class Voice {
     return buffer;
   }
 
+  /** Waits until the rest of what she's about to say can be ready in time (never long). */
+  async headStart(length) {
+    const until = performance.now() + LEAD_MAX;
+    while (this.pace > 0.9 && performance.now() < until) {
+      const queue = this.queue;
+      const waiting = queue.filter((i) => i.length === undefined);
+      if (!waiting.length) return;
+      const work = waiting.reduce((t, i) => t + i.text.length * 0.065, 0) * (100 / getSpeed()) * this.pace;
+      const playable = length + queue.reduce((t, i) => t + (i.length || 0), 0) + waiting.slice(0, -1).reduce((t, i) => t + i.text.length * 0.065, 0) * (100 / getSpeed());
+      if (work <= playable) return;
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  }
+
   async playNext() {
     const item = this.queue.shift();
     if (!item) {
       this.playing = null;
+      this.midTurn = false;
       return;
     }
     this.playing = item;
@@ -482,6 +517,9 @@ export class Voice {
       });
     }
     item.track = buffer.track;
+    // Where speech is made more slowly than it's spoken, a short wait now saves a gap in the middle.
+    if (!this.midTurn && !(item.text in recorded)) await this.headStart(buffer.duration);
+    this.midTurn = true;
     if (item.ctrl.signal.aborted || this.playing !== item) return;
 
     const source = this.ctx.createBufferSource();

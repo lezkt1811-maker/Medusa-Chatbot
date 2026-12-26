@@ -79,6 +79,10 @@
         </div>
       </div>
 
+      <!-- One page of Katy's, offered only when it fits the talk (resources.js) -->
+      <a id="hint" class="hint" target="_blank" rel="noopener" hidden></a>
+
+      <button id="reflectBtn" class="wheel-btn reflect-btn" type="button">🪞 Medusa's Reflection<span class="new" id="reflectNew" hidden>new today</span></button>
       <div class="links">
         <button id="wheelBtn" class="wheel-btn" type="button">🔮 Read my wheel</button>
         <a class="chart-link" href="https://starchart13.com" target="_blank" rel="noopener">🔮 Run your 13-sign chart</a>
@@ -188,6 +192,31 @@
   </dialog>
 
   <!-- Her chart, from screenshots -->
+  <dialog id="reflectDialog" class="key-dialog reflect" aria-labelledby="reflectTitle">
+    <form method="dialog">
+      <h2 id="reflectTitle">Medusa's Reflection</h2>
+      <div class="tabs" role="group" aria-label="Reflections">
+        <button type="button" data-tab="today" aria-pressed="true">Today</button>
+        <button type="button" data-tab="earlier" aria-pressed="false">Earlier</button>
+        <button type="button" data-tab="kept" aria-pressed="false">Kept</button>
+      </div>
+      <div id="reflectOne">
+        <p class="reflect-when" id="reflectWhen"></p>
+        <p class="reflect-says" id="reflectSays"></p>
+        <p class="reflect-asks" id="reflectAsks"></p>
+        <div class="reflect-do">
+          <button type="button" id="reflectHear">▶ Hear her</button>
+          <button type="button" id="reflectKeep" aria-pressed="false">♡ Keep</button>
+          <button type="button" id="reflectShare">Share</button>
+        </div>
+        <button type="button" class="reflect-talk" id="reflectTalk">Talk to her about it</button>
+      </div>
+      <div id="reflectList" class="reflect-list" hidden></div>
+      <p class="fine" id="reflectFine"></p>
+      <div class="key-actions"><span class="spacer"></span><button>Close</button></div>
+    </form>
+  </dialog>
+
   <dialog id="wheelDialog" class="key-dialog">
     <form method="dialog" id="wheelForm">
       <h2>Show Medusa your wheel</h2>
