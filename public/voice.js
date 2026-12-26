@@ -37,15 +37,13 @@ export const setCloudKey = (v) => store.set(CLOUD_KEY_STORE, (v || "").trim());
 export const SPEEDS = [60, 70, 80, 90, 100, 110, 120];
 const SPEED = "medusa.speed";
 export const getSpeed = () => (SPEEDS.includes(Number(store.get(SPEED))) ? Number(store.get(SPEED)) : 80);
-// (The names below start with "lilith" because both of them live at the same address: what one learns
-// about this device, the other knows too.)
 // Which version of her voice this device uses: "" the ordinary one, "gpu" the graphics chip (it has
 // proved itself here), "q8" the standard small one. See kokoro-worker.js.
 // If the page died while the graphics chip was in use or being tried, don't try it again.
-const ENGINE = "lilith.engine";
-const NO_GPU = "lilith.noGpu";
-if (store.get("lilith.gpuTrying")) {
-  store.set("lilith.gpuTrying", "");
+const ENGINE = "medusa.voice.engine";
+const NO_GPU = "medusa.voice.noGpu";
+if (store.get("medusa.voice.gpuTrying")) {
+  store.set("medusa.voice.gpuTrying", "");
   store.set(NO_GPU, "1");
   if (store.get(ENGINE) === "gpu") store.set(ENGINE, "");
 }
@@ -83,7 +81,7 @@ class KokoroClient {
   start(engine) {
     this.engine = engine;
     this.ready = false;
-    if (engine === "gpu") store.set("lilith.gpuTrying", "1");
+    if (engine === "gpu") store.set("medusa.voice.gpuTrying", "1");
     try {
       this.use(this.makeWorker());
     } catch (err) {
@@ -101,8 +99,8 @@ class KokoroClient {
     if (m.type === "ready") {
       clearTimeout(this.starting);
       this.ready = true;
-      store.set("lilith.gpuTrying", "");
-      store.set("lilith.voiceSaved", "1");
+      store.set("medusa.voice.gpuTrying", "");
+      store.set("medusa.voice.voiceSaved", "1");
       this.resolveReady();
       this.resend();
       this.onstatus?.(m);
@@ -125,7 +123,7 @@ class KokoroClient {
     clearTimeout(this.starting);
     clearTimeout(this.stuck);
     console.warn(`voice: ${this.engine} version stopped (${why})`);
-    store.set("lilith.gpuTrying", "");
+    store.set("medusa.voice.gpuTrying", "");
     this.worker?.terminate();
     const next = { gpu: "cpu", cpu: "q8" }[this.engine];
     if (this.engine === "gpu") store.set(NO_GPU, "1");
@@ -141,11 +139,11 @@ class KokoroClient {
     const small = navigator.deviceMemory && navigator.deviceMemory < 4; // not enough room for both versions
     if (this.trial || !navigator.gpu || small || !shape || store.get(NO_GPU)) return;
     if (this.inCall?.()) return void (this.laterTrial = { shape, warmupMs }); // not while she's talking to someone
-    store.set("lilith.gpuTrying", "1");
+    store.set("medusa.voice.gpuTrying", "1");
     const trial = (this.trial = this.makeWorker());
     const done = (why) => {
       clearTimeout(timer);
-      store.set("lilith.gpuTrying", "");
+      store.set("medusa.voice.gpuTrying", "");
       if (!why) return;
       store.set(NO_GPU, "1");
       trial.terminate();

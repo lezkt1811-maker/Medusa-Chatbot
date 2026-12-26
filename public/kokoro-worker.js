@@ -10,14 +10,14 @@ const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 // book, The Bonobo Code.
 const VOICE = "af_heart";
 const realFetch = self.fetch.bind(self);
-// The voice model is one file on Lilith's site (same address, so a phone that has it for one of them
-// has it for both; if it can't be found, the standard small version is used): the same Kokoro voice, stored small (96 MB) but run at
-// full precision, with the silence around every line left out so there's less to make. The processor
-// and the graphics chip use the same file, so the fast version needs no second download.
-const MODEL_FILE = new URL("/Lilith-ai/public/vendor/lilith-voice.onnx", self.location.origin).href;
+// Her voice lives on this site, in vendor/heart, so nothing done to another project can take it away.
+// The model is stored small (96 MB) but run at full precision, with the silence around every line left
+// out so there's less to make. The processor and the graphics chip use the same file.
+const HEART = new URL("./vendor/heart/", import.meta.url);
 self.fetch = async (input, init) => {
   const url = String(input?.url || input);
-  if (url.endsWith("/onnx/model.onnx")) return realFetch(MODEL_FILE);
+  if (url.endsWith("/onnx/model.onnx")) return realFetch(new URL("model.onnx", HEART));
+  if (url.endsWith("/voices/af_heart.bin")) return realFetch(new URL("af_heart.bin", HEART));
   return realFetch(input, init);
 };
 
