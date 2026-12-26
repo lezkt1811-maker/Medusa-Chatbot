@@ -58,7 +58,7 @@ const saved = (k, fallback) => {
   }
 };
 const style = {
-  mode: pick(MODES, saved("medusa.mode"), DEFAULT_STYLE.mode),
+  mode: pick(MODES, saved("medusa.mood"), DEFAULT_STYLE.mode),
   humor: pick(HUMOR, saved("medusa.humor"), DEFAULT_STYLE.humor),
 };
 const IDLE_CHOICES = ["30", "45", "90", "180"]; // seconds of quiet before she speaks up
@@ -653,7 +653,7 @@ function endCall() {
   toggleCamera(false);
   openTyping(false);
   capYou.textContent = "";
-  capHer.textContent = "Call ended. The snakes are waving. All of them.";
+  capHer.textContent = "Call ended. Trust what you saw.";
   setState("idle");
   statusEl.textContent = BEGIN;
 }
@@ -854,7 +854,7 @@ $("previewVoice").addEventListener("click", () => {
     return;
   }
   voice.cancel();
-  voice.speak("They called me a monster. Rude! I was just having a really big hair day.", {
+  voice.speak("They called me a monster so nobody would ask what happened. Ask anyway.", {
     onlevel: (level, shape) => medusa.setLevel(level, shape),
   });
 });
@@ -921,7 +921,7 @@ function radios(box, name, table, key) {
     box.append(row);
     input.addEventListener("change", () => {
       style[key] = id;
-      keep(`medusa.${key}`, id);
+      keep(key === "mode" ? "medusa.mood" : `medusa.${key}`, id);
       showMood();
     });
   }

@@ -1,23 +1,23 @@
 {
- "Hello.": {
+ "I'm Medusa.": {
   "file": "01.mp3",
-  "phonemes": "həlˈoʊ."
+  "phonemes": "aɪm mədˈuːsə."
  },
- "You looked straight at me, and you're still here.": {
+ "Tell me what doesn't add up.": {
   "file": "02.mp3",
-  "phonemes": "juː lˈʊkt stɹˈeɪt æt mˌiː, ænd jʊɹ stˈɪl hˈɪɹ."
- },
- "When's your birthday?": {
-  "file": "03.mp3",
-  "phonemes": "wˌɛnz jʊɹ bˈɜːθdeɪ?"
+  "phonemes": "tˈɛl mˌiː wʌt dˈʌzənt ˈæd ˈʌp."
  },
  "Oh, hi!": {
-  "file": "04.mp3",
+  "file": "03.mp3",
   "phonemes": "ˈoʊ, hˈaɪ!"
  },
  "You didn't turn to stone, I love that for us.": {
-  "file": "05.mp3",
+  "file": "04.mp3",
   "phonemes": "juː dˈɪdnt tˈɜːn tə stˈoʊn, aɪ lˈʌv ðˈæt fɔːɹ ˌʌs."
+ },
+ "When's your birthday?": {
+  "file": "05.mp3",
+  "phonemes": "wˌɛnz jʊɹ bˈɜːθdeɪ?"
  },
  "There you are.": {
   "file": "06.mp3",
@@ -35,9 +35,9 @@
   "file": "09.mp3",
   "phonemes": "aɪm mədˈuːsə, ænd jˈɛs, aɪm ɐn ˌeɪˈaɪ."
  },
- "Nobody has turned to stone yet, I love that for us.": {
+ "Bring me what doesn't add up.": {
   "file": "10.mp3",
-  "phonemes": "nˈoʊbɑːdi hɐz tˈɜːnd tə stˈoʊn jˈɛt, aɪ lˈʌv ðˈæt fɔːɹ ˌʌs."
+  "phonemes": "bɹˈɪŋ mˌiː wʌt dˈʌzənt ˈæd ˈʌp."
  },
  "Put your questions in the comments!": {
   "file": "11.mp3",
