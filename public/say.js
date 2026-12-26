@@ -26,6 +26,8 @@ function year(y) {
 
 /** The words exactly as her voice should say them. */
 export function sayable(text) {
+  // a phone number, digit by digit, with a breath between the groups
+  text = text.replace(/\b1-(\d{3})-(\d{3})-(\d{4})\b/g, (_, ...g) => ["one", ...g.slice(0, 3).map((n) => (n === "800" ? "eight hundred" : [...n].map((d) => ONES[d]).join(" ")))].join(", "));
   for (const [from, to] of SAY) text = text.replace(from, to);
   return text
     .replace(/(?<![\d$.,:])\b(1[1-9]\d\d|20\d\d)\b(?![\d%]|[,.:]\d)/g, (_, y) => year(Number(y)))

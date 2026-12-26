@@ -11,8 +11,9 @@ export const RESOURCES = [
     id: "reading",
     label: "🔮 The full $25 reading",
     url: page("", "reading", "#sc13ReadingProduct"),
-    asked: /\b(?:full|paid|personal(?:i[sz]ed)?|written|whole|\$ ?25|twenty[- ]five dollar) readings?\b|\b(?:get|buy|order|want|book|purchase|offer|sell|do) (?:me )?(?:a|the|my|your|any) (?:astrology |chart |birth chart )?readings?\b|\b(?:interpret|explain) (?:my|the) (?:whole |full )?(?:birth |natal )?chart\b|\bwhat does my (?:whole |full )?(?:birth |natal )?chart mean\b/i,
-    said: /\b(?:full|written|twenty[- ]five dollar|\$25) reading\b/i,
+    asked:
+      /\b(?:full|paid|personal(?:i[sz]ed)?|written|whole|\$ ?25|twenty[- ]five dollar|chart|astrology|star) (?:[\w-]+ ){0,2}readings?\b|\b(?:get|buy|order|want|book|purchase|offer|sell|do|does|cost|price|much) (?:(?!lot|lots|some|enough)[\w'-]+ ){0,4}readings?\b(?!\s+(?:a|the|my|this|that|more|about|list|glasses)\b)|\breadings? (?:cost|price)|\b(?:interpret|explain) (?:my|the) (?:whole |full )?(?:birth |natal )?chart\b|\bwhat does my (?:whole |full )?(?:birth |natal )?chart mean\b/i,
+    said: /\b(?:full|written|twenty[- ]five[- ]dollar|\$25) readings?\b|\btwenty[- ]five dollars\b|\$25\b/i,
     money: true,
   },
   {
@@ -56,9 +57,16 @@ RESOURCES.sort((a, b) => (a.id === "book" ? -1 : 0) - (b.id === "book" ? -1 : 0)
 
 // Someone may be in danger, or in a bad place: nothing is offered for the rest of the call.
 const DANGER =
-  /\b(?:hits?|hitting|beats?|beating|chok\w*|slap\w*|punch\w*|threat\w*|stalk\w*|follows? me|track(?:s|ing) me|controls? (?:me|my)|won'?t let me|afraid of|scared of|unsafe|in danger|restraining order|shelter|kill|gun|knife|police)\b/i;
+  /\b(?:hits?|hitting|beats?|beating|chok\w*|shov\w*|push(?:es|ed) me|grab\w* me|hurts? me|slap\w*|punch\w*|threat\w*|stalk\w*|follows? me|track(?:s|ing) me|controls? (?:me|my)|won'?t let me|afraid of|scared of|unsafe|in danger|restraining order|shelter|kill|gun|knife|police)\b/i;
 const HELPLINE = /1-?800|\b(?:988|911)\b|hotline|crisis line/i;
-const BROKE = /\b(?:can'?t afford|broke|no money|behind on|rent is|lost my job|laid off|fired|food stamps|bills)\b/i;
+const BROKE = /\b(?:can'?t afford|can ?not afford|broke|no money|behind on|rent is|lost my job|laid off|fired|food stamps|bills)\b/i;
+
+/** A helpline she just gave, as something to tap: shown at once, however slowly her voice arrives. */
+export function helplineIn(reply) {
+  if (/1-?800-?799-?7233/.test(reply)) return { label: "📞 Call 1-800-799-7233", url: "tel:+18007997233" };
+  if (/\b988\b/.test(reply)) return { label: "📞 Call or text 988", url: "tel:988" };
+  return null;
+}
 
 const words = (turns, role) => turns.filter((m) => m.role === role && typeof m.content === "string").map((m) => m.content.replace(/’/g, "'"));
 /** True once anything in this call calls for care instead of a suggestion. */

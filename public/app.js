@@ -3,7 +3,7 @@ import { CloudEars } from "./ears.js";
 import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
 import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf, LIVE_GREETING } from "./moods.js";
-import { resourceFor } from "./resources.js";
+import { resourceFor, helplineIn } from "./resources.js";
 import { REFLECTIONS, dayKey, indexFor, reflection, earlierDays, dayName } from "./reflections.js";
 import { Voice, getCloudKey, setCloudKey, getSpeed } from "./voice.js";
 
@@ -511,6 +511,8 @@ async function sendUserMessage(text) {
         replyText += data;
         sentenceBuf += data;
         flushSentences();
+        const help = helplineIn(replyText);
+        if (help) showLink(help);
       },
     });
     flushSentences(true);
@@ -543,15 +545,18 @@ async function sendUserMessage(text) {
 // ---------- a page that fits the talk ----------
 let offered = new Set(); // what this call has already offered
 let sinceOffer = 99; // turns since then
+function showLink({ label, url }) {
+  $("hint").textContent = label;
+  $("hint").href = url;
+  $("hint").hidden = false;
+}
 function offerPage() {
   if (LIVE) return;
   const r = resourceFor(history, offered, sinceOffer);
   if (!r) return;
   offered.add(r.id);
   sinceOffer = 0;
-  $("hint").textContent = r.label;
-  $("hint").href = r.url;
-  $("hint").hidden = false;
+  showLink(r);
 }
 $("hint").addEventListener("click", (e) => e.stopPropagation()); // opening it doesn't interrupt her
 
