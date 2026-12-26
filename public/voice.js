@@ -33,7 +33,10 @@ const store = {
 };
 export const getCloudKey = () => store.get(CLOUD_KEY_STORE);
 export const setCloudKey = (v) => store.set(CLOUD_KEY_STORE, (v || "").trim());
-const PACE = 1.05;
+/** How fast she talks, in percent. Her set lines are recorded at each of these speeds (voice/60 … voice/120). */
+export const SPEEDS = [60, 70, 80, 90, 100, 110, 120];
+const SPEED = "medusa.speed";
+export const getSpeed = () => (SPEEDS.includes(Number(store.get(SPEED))) ? Number(store.get(SPEED)) : 80);
 // (The names below start with "lilith" because both of them live at the same address: what one learns
 // about this device, the other knows too.)
 // Which version of her voice this device uses: "" the ordinary one, "gpu" the graphics chip (it has
@@ -201,7 +204,7 @@ class KokoroClient {
       await job.then(() => this.done.add(text)).catch(() => this.made.delete(text));
     }
   }
-  generate(text, speed = PACE) {
+  generate(text, speed = getSpeed() / 100) {
     if (this.made.has(text)) return this.made.get(text);
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
@@ -279,10 +282,17 @@ export class Voice {
     await recordedReady;
     for (const text of Object.keys(recorded)) this.recording(text).catch(() => {});
   }
+  /** Changes how fast she talks, from her next sentence on. */
+  setSpeed(percent) {
+    if (!SPEEDS.includes(percent) || percent === getSpeed()) return;
+    store.set(SPEED, String(percent));
+    this.lines.clear();
+    this.fetchLines();
+  }
   recording(text) {
     if (!this.lines.has(text)) {
-      const sound = fetch(new URL(recorded[text].file, LINES_URL)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`recorded line ${r.status}`))));
-      sound.catch(() => this.lines.delete(text));
+      const sound = fetch(new URL(`${getSpeed()}/${recorded[text].file}`, LINES_URL)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`recorded line ${r.status}`))));
+      sound.catch(() => this.lines.get(text) === sound && this.lines.delete(text));
       this.lines.set(text, sound);
     }
     return this.lines.get(text);

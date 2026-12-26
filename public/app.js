@@ -3,7 +3,7 @@ import { CloudEars } from "./ears.js";
 import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError, serverInfo, serverUrl, warmup } from "./claude.js";
 import { fixHeard, sayable } from "./say.js";
 import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf, LIVE_GREETING } from "./moods.js";
-import { Voice, getCloudKey, setCloudKey } from "./voice.js";
+import { Voice, getCloudKey, setCloudKey, getSpeed } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const call = $("call");
@@ -858,6 +858,38 @@ $("previewVoice").addEventListener("click", () => {
     onlevel: (level, shape) => medusa.setLevel(level, shape),
   });
 });
+
+// ---------- how fast she talks ----------
+let trySpeed;
+function showSpeed() {
+  const v = getSpeed();
+  $("speedDial").value = v;
+  $("speedNow").textContent = `${v}%`;
+  $("slower").disabled = v <= 60;
+  $("faster").disabled = v >= 120;
+}
+function setSpeed(v) {
+  voice.setSpeed(v);
+  showSpeed();
+  if (inCall) return; // her next sentence uses it
+  voice.unlock();
+  clearTimeout(trySpeed);
+  trySpeed = setTimeout(() => {
+    if (inCall) return;
+    voice.cancel();
+    voice.speak("Three thousand years awake, and I have opinions.", { onlevel: (level, shape) => medusa.setLevel(level, shape) });
+  }, 350);
+}
+function openSpeed(open) {
+  $("speedBox").hidden = !open;
+  $("speedBtn").setAttribute("aria-expanded", String(open));
+}
+$("speedBtn").addEventListener("click", () => openSpeed($("speedBox").hidden));
+$("speedDone").addEventListener("click", () => openSpeed(false));
+$("speedDial").addEventListener("input", (e) => setSpeed(Number(e.target.value)));
+$("slower").addEventListener("click", () => setSpeed(getSpeed() - 10));
+$("faster").addEventListener("click", () => setSpeed(getSpeed() + 10));
+showSpeed();
 
 $("micBtn").addEventListener("click", () => {
   if (!canHear()) return openTyping(true);

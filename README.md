@@ -15,7 +15,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **🔮 Read my wheel.** Add 2 StarChart13 screenshots (planet list and wheel) and she reads the chart. The exact placements come from the list; signs, crowded houses and aspects are worked out by code (`public/chart.js`). Pictures are read once and not stored.
 - **True-sky knowledge.** The 13-sign dates and 13-house system from starchart13.com, precession, Medusa's own story, the serpent in women's sacred history, and which constellation the Sun is in today.
 
-- **One voice, always.** "Heart", the warm, clear American woman who narrates Katy's book, The Bonobo Code. It's made on the visitor's own device (about 96 MB, downloaded once from Lilith's site), so it's free, never runs out and never changes. Her hello and quick reactions are recorded in `public/voice/`; after changing those lines in `moods.js`, record them again. Never a British accent.
+- **One voice, always.** "Heart", the warm, clear American woman who narrates Katy's book, The Bonobo Code. It's made on the visitor's own device (about 96 MB, downloaded once from Lilith's site), so it's free, never runs out and never changes. Her hello and quick reactions are recorded in `public/voice/` at seven speeds (the Speed slider at the top of the screen); after changing those lines in `moods.js`, record them again. Never a British accent.
 
 **Free to run, and visitors need no key.** A free Cloudflare Worker (`worker/medusa-worker.js`) is her brain and ears. She thinks with Google Gemini's free tier; when that reaches its limit she switches to Cloudflare's own free AI. If the Worker can't be reached, the page falls back to asking the visitor for their own free Groq key.
 

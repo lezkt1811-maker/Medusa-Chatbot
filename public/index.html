@@ -55,8 +55,18 @@
         </div>
         <div class="top-right">
           <button id="moodBtn" class="key-btn mood-btn" type="button" title="Her mood"><span id="moodIcon">🐍</span> <span id="moodName">Serpent</span></button>
+          <button id="speedBtn" class="key-btn mood-btn" type="button" title="How fast she talks" aria-expanded="false" aria-controls="speedBox">Speed</button>
           <button id="keyBtn" class="key-btn" type="button" title="Voice & keys" aria-label="Settings: voice and keys">⚙️</button>
           <div class="timer" id="timer">00:00</div>
+        </div>
+        <div id="speedBox" class="speed-box" hidden>
+          <div class="speed-head"><label for="speedDial">How fast she talks</label><output id="speedNow" for="speedDial"></output></div>
+          <div class="speed-row">
+            <button id="slower" type="button" aria-label="Slower">−</button>
+            <input id="speedDial" type="range" min="60" max="120" step="10" />
+            <button id="faster" type="button" aria-label="Faster">+</button>
+          </div>
+          <div class="speed-ends"><span>🐢 Slower</span><button id="speedDone" type="button">Done</button><span>Faster 🐇</span></div>
         </div>
       </header>
 
