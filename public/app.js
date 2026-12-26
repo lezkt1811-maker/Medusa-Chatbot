@@ -4,6 +4,7 @@ import { streamReply, readChart, detectMode, getKey, setKey, clearKey, KeyError,
 import { fixHeard, sayable } from "./say.js";
 import { MODES, HUMOR, DEFAULT_STYLE, IDLE_TURN, pick, isSerious, isInjustice, goodRemark, THINKING_ALOUD, sentencesOf, LIVE_GREETING } from "./moods.js";
 import { resourceFor, helplineIn } from "./resources.js";
+import "./taps.js";
 import { REFLECTIONS, dayKey, indexFor, reflection, earlierDays, dayName } from "./reflections.js";
 import { Voice, getCloudKey, setCloudKey, getSpeed } from "./voice.js";
 
@@ -545,7 +546,8 @@ async function sendUserMessage(text) {
 // ---------- a page that fits the talk ----------
 let offered = new Set(); // what this call has already offered
 let sinceOffer = 99; // turns since then
-function showLink({ label, url }) {
+function showLink({ id = "", label, url }) {
+  $("hint").dataset.link = id; // what a tap is counted as (taps.js); a helpline has none and is never counted
   $("hint").textContent = label;
   $("hint").href = url;
   $("hint").hidden = false;

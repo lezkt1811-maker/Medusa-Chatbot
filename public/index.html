@@ -80,12 +80,12 @@
       </div>
 
       <!-- One page of Katy's, offered only when it fits the talk (resources.js) -->
-      <a id="hint" class="hint" target="_blank" rel="noopener" hidden></a>
+      <a id="hint" class="hint" data-from="talk" target="_blank" rel="noopener" hidden></a>
 
       <button id="reflectBtn" class="wheel-btn reflect-btn" type="button">🪞 Medusa's Reflection<span class="new" id="reflectNew" hidden>new today</span></button>
       <div class="links">
         <button id="wheelBtn" class="wheel-btn" type="button">🔮 Read my wheel</button>
-        <a class="chart-link" href="https://starchart13.com" target="_blank" rel="noopener">🔮 Run your 13-sign chart</a>
+        <a class="chart-link" data-link="chart" href="https://starchart13.com" target="_blank" rel="noopener">🔮 Run your 13-sign chart</a>
       </div>
 
       <div class="disclaimer">You’re talking to an AI. It can make mistakes, and chats may be reviewed. Don't share private details.</div>
@@ -220,7 +220,7 @@
   <dialog id="wheelDialog" class="key-dialog">
     <form method="dialog" id="wheelForm">
       <h2>Show Medusa your wheel</h2>
-      <p>Add 2 screenshots from <a href="https://starchart13.com" target="_blank" rel="noopener">starchart13.com</a>: your planet list and your wheel. She reads the exact numbers from the list.</p>
+      <p>Add 2 screenshots from <a data-link="chart" href="https://starchart13.com" target="_blank" rel="noopener">starchart13.com</a>: your planet list and your wheel. She reads the exact numbers from the list.</p>
       <input id="wheelFiles" type="file" accept="image/*" multiple hidden />
       <div class="shots">
         <button type="button" class="shot" data-slot="0"><span>＋<br />Planet list</span></button>
