@@ -75,7 +75,6 @@ export default {
       if (pathname === "/api/chat") return await chat(request, env, gemini, cors, json);
       if (pathname === "/api/chart") return await readChart(request, env, json);
       if (pathname === "/api/stt") return await hear(request, env, json);
-      if (pathname === "/api/tts") return await say(request, env, ctx, cors, json);
       return json({ error: "Not found" }, 404);
     } catch (err) {
       console.error(pathname, err?.message);
