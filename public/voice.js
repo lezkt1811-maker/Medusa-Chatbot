@@ -348,6 +348,11 @@ export class Voice {
     return this.ctx;
   }
 
+  /** Starts the sound again if the phone paused it. */
+  wake() {
+    if (this.ctx && this.ctx.state !== "running" && this.ctx.state !== "closed") this.ctx.resume().catch(() => {});
+  }
+
   speak(text, cb = {}) {
     text = sayable(text.trim()); // says Ophiuchus, 1989 and 13-sign properly
     if (!text) return;
@@ -526,13 +531,32 @@ export class Voice {
     source.buffer = buffer;
     source.connect(this.analyser);
     item.source = source;
-    source.onended = () => {
+    const finish = (source.onended = () => {
+      clearInterval(guard);
+      this.timers.delete(guard);
+      if (this.playing !== item) return; // cancelled, or already finished
       cancelAnimationFrame(this.levelRaf);
       item.cb.onlevel?.(0);
-      if (this.playing !== item) return; // cancelled
       item.cb.onend?.();
       this.playNext();
-    };
+    });
+    // Phones pause the sound for a phone call, another app or a locked screen, and don't always start it
+    // again. Wake it up; if it stays stuck, move on so she can't go silent for good.
+    let last = -1;
+    let still = 0;
+    const guard = setInterval(() => {
+      if (document.hidden) return void (still = 0);
+      this.wake();
+      const now = this.ctx.currentTime;
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still < 6 && now < item.startedAt + item.duration + 2) return;
+      try {
+        source.stop();
+      } catch {}
+      finish();
+    }, 500);
+    this.timers.add(guard);
     item.cb.onstart?.();
     source.start();
     item.startedAt = this.ctx.currentTime;

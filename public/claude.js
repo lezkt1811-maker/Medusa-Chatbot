@@ -203,7 +203,37 @@ export async function readChart(images) {
   return data.chart;
 }
 
-async function viaServer({ history, snapshot, chart, style, idle, signal, onText }) {
+const QUIET_MS = 20000; // no word from her server for this long means the connection is gone
+const RETRY_AFTER = [800, 2500]; // ms to wait before asking again
+
+/** Asks her server, and asks again if the connection drops before she has said anything. */
+async function viaServer({ signal, onText, ...ask }) {
+  for (let tries = 0; ; tries++) {
+    let said = false;
+    const ctrl = new AbortController();
+    const stop = () => ctrl.abort();
+    let timer = setTimeout(stop, QUIET_MS);
+    const alive = () => (clearTimeout(timer), (timer = setTimeout(stop, QUIET_MS)));
+    signal?.addEventListener("abort", stop);
+    if (signal?.aborted) stop();
+    try {
+      return await askServer({ ...ask, signal: ctrl.signal, alive, onText: (t) => ((said = true), onText(t)) });
+    } catch (err) {
+      if (signal?.aborted) throw abortError();
+      if (err.answered) throw err; // she did answer: asking again wouldn't help
+      if (said || tries >= RETRY_AFTER.length) throw new Error("The connection dropped. Say that again?", { cause: err });
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    }
+    await new Promise((r) => setTimeout(r, RETRY_AFTER[tries]));
+    if (signal?.aborted) throw abortError();
+  }
+}
+
+const answered = (message) => Object.assign(new Error(message), { answered: true });
+
+async function askServer({ history, snapshot, chart, style, idle, signal, alive, onText }) {
   const res = await fetch(serverUrl("api/chat"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -212,14 +242,16 @@ async function viaServer({ history, snapshot, chart, style, idle, signal, onText
   });
   if (!res.ok || !res.body) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
+    throw answered(err.error || `HTTP ${res.status}`);
   }
+  let finished = false;
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
+    alive();
     buf += decoder.decode(value, { stream: true });
     let idx;
     while ((idx = buf.indexOf("\n\n")) !== -1) {
@@ -230,9 +262,11 @@ async function viaServer({ history, snapshot, chart, style, idle, signal, onText
       if (!event || dataLine === undefined) continue;
       const data = JSON.parse(dataLine);
       if (event === "text") onText(data);
-      else if (event === "error") throw new Error(data.message);
+      else if (event === "done") finished = true;
+      else if (event === "error") throw answered(data.message);
     }
   }
+  if (!finished) throw new Error("the answer was cut off");
 }
 
 async function viaBrowser({ history, snapshot, style, idle, signal, onText }) {

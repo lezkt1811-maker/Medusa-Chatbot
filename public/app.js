@@ -619,6 +619,8 @@ async function remark() {
 }
 for (const e of ["pointerdown", "keydown", "input"]) window.addEventListener(e, touched, true);
 document.addEventListener("visibilitychange", touched);
+document.addEventListener("visibilitychange", () => !document.hidden && inCall && voice.wake()); // back from another app
+window.addEventListener("pointerdown", () => inCall && voice.wake(), true);
 
 // ---------- call lifecycle ----------
 function tick() {

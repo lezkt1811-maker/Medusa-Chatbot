@@ -107,12 +107,14 @@ async function chat(request, env, gemini, cors, json) {
 
   (async () => {
     const brains = [];
+    let blank = false; // it answered, but without words
     if (gemini) for (const [m, level] of GEMINI_MODELS) if (!resting(m)) brains.push([m, () => askGemini(env, m, level, system, turns, frame, onText)]);
     if (!resting(BACKUP_MODEL)) brains.push([BACKUP_MODEL, () => askCloudflare(env, system, turns, onText)]);
     for (const [model, ask] of brains) {
       try {
         await ask();
         if (said) break;
+        blank = true;
       } catch (err) {
         console.error(model, err.message);
         restUntil[model] = Date.now() + (err.rest || 30) * 1000;
@@ -120,6 +122,7 @@ async function chat(request, env, gemini, cors, json) {
       }
     }
     if (said) await send("done", {});
+    else if (blank) await send("error", { message: "The snakes tangled my words. Say that again?" });
     else await send("error", { message: "Medusa has used up today's free voice. Come back later." });
   })()
     .catch(() => {}) // the caller interrupted or hung up
@@ -151,7 +154,55 @@ async function askGemini(env, model, thinkingLevel, system, turns, frame, onText
   });
 }
 
+/**
+ * Now and then this model sends its own inner markings ("<|channel>thought … <channel|>") as if they were
+ * words. This lets only real words through; a marking may arrive split over several pieces.
+ */
+export function wordsOnly(onText) {
+  let buf = "";
+  let hidden = false;
+  let said = false;
+  const give = async (t) => {
+    if (!said) t = t.trimStart();
+    if (!t) return;
+    said = true;
+    await onText(t);
+  };
+  const push = async (piece, last = false) => {
+    buf += piece;
+    for (;;) {
+      if (hidden) {
+        const end = buf.indexOf("<channel|>");
+        if (end < 0) return void (buf = buf.slice(-9)); // the rest of a marking may still be coming
+        buf = buf.slice(end + 10);
+        hidden = false;
+      }
+      const mark = buf.match(/<\|?[a-z_]{1,24}\|?>/);
+      if (!mark) break;
+      await give(buf.slice(0, mark.index));
+      buf = buf.slice(mark.index + mark[0].length);
+      hidden = mark[0] === "<|channel>";
+    }
+    const maybe = last ? null : buf.match(/<\|?[a-z_]{0,24}\|?$/);
+    const upTo = maybe ? maybe.index : buf.length;
+    await give(buf.slice(0, upTo));
+    buf = buf.slice(upTo);
+  };
+  return { push, end: () => push("", true), get said() { return said; } };
+}
+
+/** Asks once more if the first answer had no words in it. */
 async function askCloudflare(env, system, turns, onText) {
+  for (let tries = 0; tries < 2; tries++) {
+    const words = wordsOnly(onText);
+    await askCloudflareOnce(env, system, turns, words.push);
+    await words.end();
+    if (words.said) return;
+    console.warn(BACKUP_MODEL, "answered without words");
+  }
+}
+
+async function askCloudflareOnce(env, system, turns, onText) {
   const stream = await env.AI.run(
     BACKUP_MODEL,
     {
