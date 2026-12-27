@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Medusa · Voice lab</title>
+<script>
+    // Enable multi-core voice generation (see coi-sw.js). Chromium browsers only, since they
+    // support the "credentialless" mode this relies on. Reloads once, on the very first visit.
+    (() => {
+      try {
+        if (window.crossOriginIsolated || !window.isSecureContext || !("serviceWorker" in navigator)) return;
+        if (!navigator.userAgentData || localStorage.getItem("medusa.noIsolation")) return;
+        navigator.serviceWorker.register("coi-sw.js").then(() => {
+          if (navigator.serviceWorker.controller) return; // controlled but not isolated: don't loop
+          navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (!sessionStorage.getItem("medusa.coiReloaded")) {
+              sessionStorage.setItem("medusa.coiReloaded", "1");
+              location.reload();
+            }
+          });
+        });
+      } catch {}
+    })();
+  </script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #07041a; color: #f4ecff; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 680px; margin: auto; padding: 22px 16px 80px; }
+  h1 { font-size: 23px; margin: 0 0 6px; } h2 { font-size: 19px; margin: 40px 0 6px; }
+  p { margin: 0 0 12px; } .soft { color: #b9aad8; font-size: 14px; }
+  button, select, input { font: inherit; color: inherit; min-height: 46px; border-radius: 12px; border: 1px solid #ffffff30; background: #140c30; padding: 0 14px; }
+  button { cursor: pointer; font-weight: 600; } button:disabled { opacity: .45; } button.on { background: #ff3d9a; border-color: #ff3d9a; }
+  :focus-visible { outline: 2px solid #2be0c8; outline-offset: 2px; }
+  .main { background: #ff3d9a; border-color: #ff3d9a; }
+  .voice { border-top: 1px solid #ffffff1c; padding: 14px 0; } .voice b { display: block; } .voice .soft { margin: 0 0 8px; }
+  .abc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; } .row input { flex: 1; min-width: 0; } select { width: 100%; }
+  .grow > * { flex: 1 1 46%; }
+  #said { min-height: 3em; font-size: 18px; } #state { color: #ffc46b; min-height: 1.5em; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  td, th { text-align: right; padding: 8px 0 8px 8px; border-bottom: 1px solid #ffffff1c; } td:first-child, th:first-child { text-align: left; padding-left: 0; } th { color: #b9aad8; font-weight: 600; }
+  pre { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; background: #0d0824; padding: 12px; border-radius: 12px; max-height: 320px; overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+<h1>Medusa's voice lab</h1>
+<p class="soft">A test page. Medusa herself is not changed by anything here.</p>
+
+<h2>1. Listen</h2>
+<p class="soft">The same three passages in every voice. A, B and C are your samples.</p>
+<div id="voices"></div>
+
+<h2>2. Talk to her</h2>
+<p class="soft">Her real mind, with the voice you pick. Every answer is timed.</p>
+<label class="soft" for="pick">Voice</label>
+<select id="pick"></select>
+<p id="state" role="status" aria-live="polite">Pick a voice, then ask something.</p>
+<p id="said"></p>
+<div class="row"><input id="ask" placeholder="Ask Medusa something" aria-label="Your question" /><button id="send" class="main">Send</button></div>
+<table><thead><tr><th>Seconds after Send</th><th>Last</th><th>Average</th><th>Longest</th></tr></thead><tbody id="times"></tbody></table>
+
+<h2>3. Automatic tests</h2>
+<p class="soft">Turn the sound on and keep this page open. Ten questions take about 3 minutes and 3% of a day's free AI allowance. The long test takes 15 minutes and about 10%.</p>
+<div class="row grow"><button id="ten">Ask 10 questions</button><button id="long">Run for 15 minutes</button><button id="cut">Cut the internet once</button><button id="stop">Stop</button></div>
+
+<h2>What happened</h2>
+<pre id="log"></pre>
+<button id="copy">Copy the results</button>
+</main>
+<script type="module" src="lab/lab.js"></script>
+</body>
+</html>
