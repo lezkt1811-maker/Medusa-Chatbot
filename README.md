@@ -81,6 +81,7 @@ public/mesh.js     Moves the painted face smoothly on the graphics chip
 public/reflections.js  Medusa's Reflection: the daily list and which day gets which
 public/resources.js  Which page of Katy's fits the conversation
 public/voicetest.html  Measures thinking and voice speed on a device
+public/app.js also has Copy chat: that list lives only in the open page
 public/say.js      How she pronounces things (Ophiuchus, years, 13-sign); add words here
 public/app.js      Call loop: listening, streaming, sentence-by-sentence speech, interrupts, camera
 ```

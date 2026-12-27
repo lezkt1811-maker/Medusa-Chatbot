@@ -34,6 +34,11 @@ let camOn = false;
 let ccOn = true;
 let state = "idle";
 let history = [];
+let chat = []; // what was really said, for "Copy chat": { you: true or false, text }. Gone when the page closes.
+function log(you, text) {
+  chat.push({ you, text });
+  call.classList.toggle("has-chat", chat.some((m) => m.you));
+}
 let chart = null; // the placements read from her screenshots; kept only while the page is open
 let timerId = null;
 let callStart = 0;
@@ -434,7 +439,10 @@ function interrupt() {
   replyDone = true;
   // remember what she actually managed to say
   const said = (spokenSoFar || replyText).trim();
-  if (said && history.at(-1)?.role === "user") history.push({ role: "assistant", content: said + " —" });
+  if (said && history.at(-1)?.role === "user") {
+    history.push({ role: "assistant", content: said + " —" });
+    log(false, said + " —");
+  }
 }
 
 let lastAside = "";
@@ -461,6 +469,7 @@ async function sendUserMessage(text) {
   mayRemark = true;
 
   history.push({ role: "user", content: text });
+  log(true, text);
   $("hint").hidden = true;
   sinceOffer++;
   capYou.textContent = text;
@@ -520,6 +529,7 @@ async function sendUserMessage(text) {
     if (abortCtrl === ctrl) {
       abortCtrl = null;
       history.push({ role: "assistant", content: replyText.trim() || "…" });
+      if (replyText.trim()) log(false, replyText.trim());
       replyDone = true;
       offerPage();
       maybeBackToListening();
@@ -529,6 +539,7 @@ async function sendUserMessage(text) {
     console.error(err);
     replyDone = true;
     history.pop(); // drop the unanswered user turn so they can retry
+    if (replyText.trim()) log(false, replyText.trim() + " —");
     capHer.textContent = `⚠ ${err.message}`;
     if (err instanceof KeyError) {
       if (err.code === "bad-key") clearKey();
@@ -610,6 +621,7 @@ async function remark() {
   if (!ok) return;
   stopListening();
   history = [...asked, { role: "assistant", content: text }];
+  log(false, text);
   capYou.textContent = "";
   spokenSoFar = "";
   replyText = text;
@@ -667,6 +679,7 @@ async function startCall({ showChart = false, about = null } = {}) {
   spokenSoFar = "";
   capYou.textContent = "";
   setState("thinking"); // she starts "speaking" when her voice is actually heard
+  if (!showChart) log(false, history[1].content);
   if (showChart) {
     history = [];
     sendUserMessage(CHART_MESSAGE);
@@ -1115,6 +1128,48 @@ if (!LIVE) {
   const asked = new URLSearchParams(location.search).get("reflection");
   if (asked !== null) openReflection(asked || undefined);
 }
+
+// ---------- copy the chat ----------
+/** Everything said so far, including what she's in the middle of saying. */
+const chatSoFar = () => (abortCtrl && replyText.trim() ? [...chat, { you: false, text: replyText.trim() + " …" }] : chat);
+const nameOf = (m) => (m.you ? "You" : "Medusa");
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // browsers inside other apps (TikTok, Facebook) often only allow the old way
+    const box = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+    box.style.cssText = "position:fixed;top:0;opacity:0";
+    $("chatDialog").append(box); // while a dialog is open, only things inside it can be selected
+    box.select();
+    box.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {}
+    box.remove();
+    return ok;
+  }
+}
+async function copyChat() {
+  const said = chatSoFar();
+  $("chatText").replaceChildren(
+    ...said.map((m) => {
+      const p = Object.assign(document.createElement("p"), { className: m.you ? "from-you" : "from-her" });
+      p.append(Object.assign(document.createElement("strong"), { textContent: `${nameOf(m)}: ` }), m.text);
+      return p;
+    }),
+  );
+  $("chatNote").textContent = "Copying…";
+  if (!$("chatDialog").open) $("chatDialog").showModal();
+  $("chatText").scrollTop = $("chatText").scrollHeight;
+  const ok = await copyText(["My chat with Medusa", ...said.map((m) => `${nameOf(m)}: ${m.text}`)].join("\n\n"));
+  $("chatNote").textContent = ok ? "Copied ✓ Paste it anywhere." : "Your browser wouldn't copy it. Press and hold the text below, then choose Copy.";
+}
+$("copyBtn").addEventListener("click", copyChat);
+$("chatCopy").addEventListener("click", copyChat);
 
 // ---------- live show ----------
 // Viewers' comments wait their turn, so she's never cut off by the next one.
