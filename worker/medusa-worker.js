@@ -3,7 +3,8 @@
 //   POST /api/chat    { history, snapshot?, chart?, style?, idle? } -> streamed reply (SSE)
 //   POST /api/chart   { images: [jpeg data URLs] } -> { chart }   (reads StarChart13 screenshots)
 //   POST /api/stt     recorded audio -> { text }        (hears people in Brave, Firefox...)
-//   POST /api/tts     { text, voice } -> audio/mpeg     (Cloudflare's fast voice; no key)
+// Her voice isn't here: it's made on the visitor's own device (public/heart-worker.js).
+// Visitor logs are off: see "observability" in wrangler.jsonc.
 //
 // She thinks with Google Gemini's free tier. When a model reaches its free limit she moves to the
 // next one, then to Cloudflare's own free AI, so she keeps talking.
@@ -13,7 +14,7 @@
 import { MEDUSA_SYSTEM_PROMPT } from "../public/prompt.js";
 import { skyFacts } from "../public/sky.js";
 import { chartFacts, parseRows } from "../public/chart.js";
-import { styleFacts, FIXED_LINES } from "../public/moods.js";
+import { styleFacts } from "../public/moods.js";
 
 const GOOGLE = "https://generativelanguage.googleapis.com/v1beta/";
 const GEMINI_MODELS = [
@@ -22,15 +23,6 @@ const GEMINI_MODELS = [
 ];
 const BACKUP_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const HEARING_MODEL = "@cf/openai/whisper-large-v3-turbo";
-const VOICE_MODEL = "@cf/deepgram/aura-1"; // answers in about half a second
-const VOICE_MODEL_2 = "@cf/deepgram/aura-2-en"; // newer, more expressive, just as quick, twice the allowance
-const VOICES = { hannah: "luna", autumn: "asteria", diana: "hera", athena: "athena" };
-const VOICES_2 = new Set(["pandora", "helena", "juno", "cora", "janus", "theia", "delia", "ophelia"]);
-// Her voice and her brain share one free daily allowance (10,000 neurons), and the voice uses it
-// fastest: about 1,364 per 1,000 letters; a reply takes about 25 to think up. This many letters a
-// day leaves enough for her to keep thinking. Lines she says to everyone are kept, so they're free.
-// After that, new calls use the voice made on the visitor's own device until midnight UTC.
-const VOICE_LETTERS_A_DAY = 5500;
 const ORIGINS = ["https://lezkt1811-maker.github.io", "https://starchart13.com", "https://www.starchart13.com"];
 // Google's terms don't allow the free tier for visitors in the EEA, UK or Switzerland:
 // they get the Cloudflare brain.
@@ -46,7 +38,7 @@ const restUntil = {}; // model -> time when it may be tried again
 const resting = (m) => (restUntil[m] || 0) > Date.now();
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     const cors = {
       "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0],
@@ -61,8 +53,7 @@ export default {
     const { pathname } = new URL(request.url);
     const gemini = !!env.GEMINI_API_KEY && !NO_FREE_GEMINI.has(request.cf?.country);
     if (pathname === "/api/health") {
-      const left = resting(VOICE_MODEL) ? 0 : Math.max(0, VOICE_LETTERS_A_DAY - (await lettersUsed(env)));
-      return json({ ok: true, brain: gemini ? "gemini" : "cloudflare", stt: true, tts: left > 0, voiceLeft: Math.round((100 * left) / VOICE_LETTERS_A_DAY) });
+      return json({ ok: true, brain: gemini ? "gemini" : "cloudflare", stt: true });
     }
     if (request.method !== "POST") return json({ error: "Not found" }, 404);
     if (!ORIGINS.includes(origin)) return json({ error: "Medusa only answers on her own pages." }, 403);
@@ -292,78 +283,4 @@ function toBase64(bytes) {
   let s = "";
   for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(s);
-}
-
-// ---------------- speaking ----------------
-let spoken = { day: "", letters: Infinity }; // the count as this copy of the Worker last saw it
-/** Adds to today's count of spoken letters and returns the total. If it can't count, she doesn't spend. */
-async function lettersUsed(env, more = 0) {
-  try {
-    const day = new Date().toISOString().slice(0, 10);
-    if (spoken.day !== day) spoken = { day, letters: Infinity }; // not known yet
-    const row = await env.DB.prepare("INSERT INTO voice (day, chars) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET chars = chars + ?2 RETURNING chars").bind(day, more).first();
-    spoken = { day, letters: row.chars };
-    return row.chars;
-  } catch (err) {
-    console.error("voice count", err.message);
-    return Infinity;
-  }
-}
-
-const lines = new Map(); // fixed lines this copy of the Worker has already read
-async function keptLine(env, line) {
-  if (lines.has(line)) return lines.get(line);
-  try {
-    const row = await env.DB.prepare("SELECT sound FROM lines WHERE line = ?1").bind(line).first();
-    if (!row?.sound) return null;
-    lines.set(line, new Uint8Array(row.sound));
-    return lines.get(line);
-  } catch {
-    return null; // nothing kept yet
-  }
-}
-async function keepLine(env, line, data) {
-  try {
-    await env.DB.batch([
-      env.DB.prepare("CREATE TABLE IF NOT EXISTS lines (line TEXT PRIMARY KEY, sound BLOB)"),
-      env.DB.prepare("INSERT OR REPLACE INTO lines (line, sound) VALUES (?1, ?2)").bind(line, data),
-    ]);
-  } catch (err) {
-    console.error("keep line", err.message);
-  }
-}
-async function say(request, env, ctx, cors, json) {
-  const body = await request.json().catch(() => ({}));
-  const text = typeof body.text === "string" ? body.text.trim().slice(0, 400) : "";
-  if (!text) return json({ error: { message: "text is required" } }, 400);
-  const rest = (why = "resting") => json({ error: { message: `Instant voice is ${why}` } }, 429);
-  const sound = (data) => new Response(data, { headers: { ...cors, "Content-Type": "audio/mpeg" } });
-  const newer = VOICES_2.has(body.voice);
-  const speaker = newer ? body.voice : Object.hasOwn(VOICES, String(body.voice)) ? VOICES[body.voice] : VOICES.hannah;
-  const cost = text.length * (newer ? 2 : 1);
-  const fixed = FIXED_LINES.has(text);
-  const line = `${newer ? "2:" : ""}${speaker}|${text}`;
-  const kept = fixed && (await keptLine(env, line));
-  if (kept) return sound(kept);
-  if (resting(VOICE_MODEL)) return rest("used up");
-  const count = lettersUsed(env, cost);
-  // Well under the limit: count and speak at the same time. Near it, or unsure: count first.
-  const room = spoken.day === new Date().toISOString().slice(0, 10) && spoken.letters + cost < VOICE_LETTERS_A_DAY - 500;
-  if (!room && (await count) > VOICE_LETTERS_A_DAY) return rest("used up");
-  try {
-    const res = await env.AI.run(newer ? VOICE_MODEL_2 : VOICE_MODEL, { text, speaker }, { returnRawResponse: true });
-    if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
-    if (!fixed) {
-      ctx?.waitUntil?.(count);
-      return sound(res.body);
-    }
-    const data = await res.arrayBuffer();
-    ctx?.waitUntil?.(keepLine(env, line, data));
-    return sound(data);
-  } catch (err) {
-    console.error(VOICE_MODEL, err.message);
-    const used = /neuron|allocation/i.test(err.message);
-    if (used) restUntil[VOICE_MODEL] = Date.now() + 3600e3; // a passing hiccup is simply tried again
-    return rest(used ? "used up" : "resting");
-  }
 }

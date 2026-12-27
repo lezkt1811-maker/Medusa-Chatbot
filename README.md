@@ -29,10 +29,10 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 ## The Worker
 
 - **Gemini is optional** (only for thinking, not her voice). **Where the key goes:** Cloudflare dashboard → Workers → `medusa-chatbot` → Settings → Variables and Secrets → Add → type **Secret**, name `GEMINI_API_KEY`. Never put it in this repo. Until it's there she uses Cloudflare's free AI.
-- **Her voice needs no key and no server.** It's made on the visitor's device. How fast a device can do that decides whether there are gaps between sentences: open `public/voicetest.html` on it to measure. (The Worker's `/api/tts` is no longer used by the page.)
+- **Her voice needs no key and no server.** It's made on the visitor's device. How fast a device can do that decides whether there are gaps between sentences: open `public/voicetest.html` on it to measure.
 - **Free limits still exist.** There is no session timer, but both free tiers have daily limits shared by all visitors. Gemini's reset at midnight Pacific; Cloudflare's (10,000 "neurons" a day) at midnight UTC.
 - **Staying at $0:** keep billing off in the Google project that holds the key.
-- **Privacy:** Google may review and use free-tier chats, so the page tells visitors not to share private details. Google's terms also require adult users, and don't allow the free tier for visitors in the EEA, UK and Switzerland; the Worker sends those visitors to Cloudflare's AI.
+- **Privacy:** the Worker keeps no visitor logs and stores no chats; the rate limit uses the IP address for a minute and keeps nothing. Cloudflare still handles the traffic under its own policy. Google may review and use free-tier chats, so the page tells visitors not to share private details. Google's terms also require adult users, and don't allow the free tier for visitors in the EEA, UK and Switzerland; the Worker sends those visitors to Cloudflare's AI.
 - **Redeploying:** edits to `worker/`, `public/prompt.js` or `public/moods.js` reach the Worker only when it is redeployed (`npx wrangler deploy`, or connect this repo under the Worker's Settings → Build).
 
 ## Run it locally (or on your own server)
