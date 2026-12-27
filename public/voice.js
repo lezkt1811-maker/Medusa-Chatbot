@@ -1,7 +1,7 @@
-// Medusa has exactly one voice: "Heart", the warm, clear American woman who narrates Katy's book, The
-// Bonobo Code. It's free, open source and made on the visitor's own device by kokoro-worker.js, so it
-// never runs out and never changes. Her hello and quick reactions are recorded in voice/, so they play
-// at once, even while the voice is still downloading (about 96 MB, once).
+// Medusa has exactly one voice: "Heart", a warm, clear American woman, a little deeper than she comes.
+// It's free, open source and made on the visitor's own device by heart-worker.js, so it never runs out
+// and never changes. Her hello and quick reactions are recorded in the same voice in voice/, so they
+// play at once, even while it's still downloading (about 3 MB, once).
 // If a sentence can't be made in time, it's shown as a caption instead.
 //
 // speak(sentence, { onstart, onend, onlevel, onprogress }) queues one sentence; sentences play in order.
@@ -38,213 +38,125 @@ export const setCloudKey = (v) => store.set(CLOUD_KEY_STORE, (v || "").trim());
 export const SPEEDS = [60, 70, 80, 90, 100, 110, 120];
 const SPEED = "medusa.speed";
 export const getSpeed = () => (SPEEDS.includes(Number(store.get(SPEED))) ? Number(store.get(SPEED)) : 80);
-// Which version of her voice this device uses: "" the ordinary one, "gpu" the graphics chip (it has
-// proved itself here), "q8" the standard small one. See kokoro-worker.js.
-// If the page died while the graphics chip was in use or being tried, don't try it again.
-const ENGINE = "medusa.voice.engine";
-const NO_GPU = "medusa.voice.noGpu";
-if (store.get("medusa.voice.gpuTrying")) {
-  store.set("medusa.voice.gpuTrying", "");
-  store.set(NO_GPU, "1");
-  if (store.get(ENGINE) === "gpu") store.set(ENGINE, "");
-}
 
-// ---------------- the engine (runs in kokoro-worker.js) ----------------
-const TRIAL_MS = 60000; // the graphics chip gets this long to prove itself
-/** How long a line may take before that version of her voice counts as stuck. */
-const patience = (engine, text) => (engine === "gpu" ? 6000 : 12000) + text.length * (engine === "gpu" ? 30 : 160);
+// ---------------- the engine (runs in heart-worker.js) ----------------
+const START_MS = 60000; // her voice gets this long to download and start
+const LINE_MS = (text) => 8000 + text.length * 80; // how long one line may take before the engine counts as stuck
+const RESTARTS = 4; // in a row, before captions take over
 
-class KokoroClient {
+class HeartClient {
   constructor() {
-    this.made = new Map(); // sentences prepared ahead of time
-    this.done = new Set(); // the ones that are finished
-    this.busy = false; // a call is on
     this.worker = null;
-    this.engine = "";
     this.ready = false;
     this.failed = false;
-    this.pending = new Map(); // lines being made, oldest first: id -> { text, speed, resolve, reject }
+    this.restarts = 0;
+    this.pending = new Map(); // lines being made, oldest first: id -> { text, speed, resolve, reject, tries }
     this.nextId = 1;
-    this.onstatus = null; // ({ type: "progress"|"ready"|"faster"|"rescue"|"error", progress?, message? })
+    this.onstatus = null; // ({ type: "ready"|"error", ms?, message? })
+    this.waitForReady();
+  }
+  waitForReady() {
     this.readyPromise = new Promise((resolve, reject) => {
       this.resolveReady = resolve;
       this.rejectReady = reject;
     });
     this.readyPromise.catch(() => {});
   }
-  makeWorker() {
-    return new Worker(new URL("./kokoro-worker.js" + new URL(import.meta.url).search, import.meta.url), { type: "module" });
-  }
   /** Downloads her voice and gets it ready. */
   load() {
-    if (!this.worker && !this.failed) this.start(store.get(ENGINE) || "cpu");
+    if (!this.worker && !this.failed) this.start();
   }
-  start(engine) {
-    this.engine = engine;
+  start() {
     this.ready = false;
-    if (engine === "gpu") store.set("medusa.voice.gpuTrying", "1");
     try {
-      this.use(this.makeWorker());
+      const worker = (this.worker = new Worker(new URL("./heart-worker.js" + new URL(import.meta.url).search, import.meta.url), { type: "module" }));
+      worker.onmessage = (e) => worker === this.worker && this.hear(e.data);
+      worker.onerror = (e) => worker === this.worker && this.restart(e.message || "voice worker failed");
+      worker.postMessage({ type: "load" });
+      this.starting = setTimeout(() => this.restart("took too long to start"), START_MS);
     } catch (err) {
-      return this.fail(String(err));
+      this.fail(String(err));
     }
-    this.worker.postMessage({ type: "load", engine });
-    if (engine === "gpu") this.starting = setTimeout(() => this.rescue("took too long to start"), TRIAL_MS);
-  }
-  use(worker) {
-    this.worker = worker;
-    worker.onmessage = (e) => worker === this.worker && this.hear(e.data);
-    worker.onerror = (e) => worker === this.worker && this.rescue(e.message || "voice worker failed");
   }
   hear(m) {
     if (m.type === "ready") {
       clearTimeout(this.starting);
       this.ready = true;
-      store.set("medusa.voice.gpuTrying", "");
-      store.set("medusa.voice.voiceSaved", "1");
       this.resolveReady();
-      this.resend();
+      for (const [id, { text, speed }] of this.pending) this.worker.postMessage({ type: "speak", id, text, speed });
+      this.watch();
       this.onstatus?.(m);
-      if (m.engine === "cpu") this.tryFaster(m);
-    } else if (m.type === "progress") this.onstatus?.(m);
-    else if (m.type === "error") this.rescue(m.message, m);
-    else if (m.type === "audio-error") this.pending.has(m.id) && this.rescue(m.message);
+    } else if (m.type === "error") this.restart(m.message);
+    else if (m.type === "audio-error") this.pending.has(m.id) && this.restart(m.message);
     else if (m.type === "audio") {
       const p = this.pending.get(m.id);
       this.pending.delete(m.id);
+      this.restarts = 0;
       this.watch();
-      if (!p) return; // cancelled
-      if (!this.pending.size) this.onbusy?.(false);
-      p.resolve(m);
-      this.settle();
+      p?.resolve(m); // (gone if it was cancelled)
     }
   }
-  /** Gives up on a version of her voice that is stuck or broken, and says the same lines with the next one. */
-  rescue(why, extra = {}) {
+  /** Starts the same voice afresh when it's stuck or broken, and makes the same lines again. */
+  restart(why) {
     clearTimeout(this.starting);
     clearTimeout(this.stuck);
-    console.warn(`voice: ${this.engine} version stopped (${why})`);
-    store.set("medusa.voice.gpuTrying", "");
+    console.warn(`voice: started again (${why})`);
     this.worker?.terminate();
-    const next = { gpu: "cpu", cpu: "q8" }[this.engine];
-    if (this.engine === "gpu") store.set(NO_GPU, "1");
-    if (!next) return this.fail(why, extra);
-    store.set(ENGINE, next === "cpu" ? "" : next);
-    this.trial?.terminate();
-    this.trial = null;
-    this.onstatus?.({ type: "rescue", message: why });
-    this.start(next);
+    this.worker = null;
+    // a line that breaks it twice is shown as a caption instead, and she goes on with the next
+    const [[id, line] = []] = this.pending;
+    if (this.ready && line && ++line.tries >= 2) {
+      this.pending.delete(id);
+      line.reject(new Error(why));
+    }
+    if (++this.restarts > RESTARTS) return this.fail(why);
+    if (this.ready) this.waitForReady();
+    this.ready = false;
+    // straight away the first time; after that, give a bad connection a moment
+    this.starting = setTimeout(() => this.start(), (this.restarts - 1) * 2000);
   }
-  /** Tries the graphics chip on the side, where it can't get in her way. */
-  tryFaster({ shape, warmupMs }) {
-    const small = navigator.deviceMemory && navigator.deviceMemory < 4; // not enough room for both versions
-    if (this.trial || !navigator.gpu || small || !shape || store.get(NO_GPU)) return;
-    if (this.inCall?.()) return void (this.laterTrial = { shape, warmupMs }); // not while she's talking to someone
-    store.set("medusa.voice.gpuTrying", "1");
-    const trial = (this.trial = this.makeWorker());
-    const done = (why) => {
-      clearTimeout(timer);
-      store.set("medusa.voice.gpuTrying", "");
-      if (!why) return;
-      store.set(NO_GPU, "1");
-      trial.terminate();
-      if (this.trial === trial) this.trial = null;
-      console.info("graphics chip not used:", why);
-    };
-    const timer = setTimeout(() => done("took too long"), TRIAL_MS);
-    trial.onerror = (e) => done(e.message || "failed");
-    trial.onmessage = ({ data: m }) => {
-      if (m.type === "error") done(m.message);
-      else if (m.type === "ready") {
-        done();
-        this.better = { worker: trial, ms: m.warmupMs };
-        this.settle();
-      }
-    };
-    trial.postMessage({ type: "load", engine: "gpu", like: { shape, ms: warmupMs } });
-  }
-  /** Between lines: move over to the faster version, if it passed. */
-  settle() {
-    if (!this.better || this.pending.size) return;
-    this.worker.terminate();
-    this.engine = "gpu";
-    this.use(this.better.worker);
-    store.set(ENGINE, "gpu");
-    this.onstatus?.({ type: "faster", warmupMs: this.better.ms });
-    this.better = this.trial = null;
-  }
-  callEnded() {
-    const t = this.laterTrial;
-    this.laterTrial = null;
-    if (t && this.engine === "cpu" && this.ready) this.tryFaster(t);
-  }
-  fail(message, extra = {}) {
+  fail(message) {
     this.failed = true;
     this.ready = false;
     this.rejectReady(new Error(message));
     for (const p of this.pending.values()) p.reject(new Error(message));
     this.pending.clear();
-    this.onbusy?.(false);
-    this.onstatus?.({ ...extra, type: "error", message });
+    this.onstatus?.({ type: "error", message });
+  }
+  /** After a failure, e.g. no internet when the page opened: try once more. */
+  tryAgain() {
+    if (!this.failed) return;
+    this.failed = false;
+    this.restarts = RESTARTS - 1;
+    this.worker = null;
+    this.waitForReady();
+    this.start();
   }
   /** Resolves when the voice is ready (waits while it downloads). */
   whenReady() {
     this.load();
     return this.readyPromise;
   }
-  /** Makes these sentences ahead of time, so they can be said the moment they're needed. */
-  async prepare(sentences) {
-    await this.whenReady();
-    for (const text of sentences) {
-      if (this.busy) return; // a call is on: her real words come first
-      if (this.made.has(text)) continue;
-      const job = this.generate(text); // shared if she needs it before it's finished
-      this.made.set(text, job);
-      await job.then(() => this.done.add(text)).catch(() => this.made.delete(text));
-    }
-  }
   generate(text, speed = getSpeed() / 100) {
-    if (this.made.has(text)) return this.made.get(text);
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
-      this.pending.set(id, { text, speed, resolve, reject });
-      this.onbusy?.(true);
-      if (!this.ready) return; // sent when this version is ready
+      this.pending.set(id, { text, speed, resolve, reject, tries: 0 });
+      if (!this.ready) return; // sent when it's ready
       this.worker.postMessage({ type: "speak", id, text, speed });
       if (this.pending.size === 1) this.watch();
     });
-  }
-  resend() {
-    for (const [id, { text, speed }] of this.pending) this.worker.postMessage({ type: "speak", id, text, speed });
-    this.watch();
   }
   /** Watches the line being made now. */
   watch() {
     clearTimeout(this.stuck);
     const [line] = this.pending.values();
-    if (line && this.ready) this.stuck = setTimeout(() => this.rescue("a line never came"), patience(this.engine, line.text));
-  }
-  /** The speech sounds in a sentence, for her lips when her server makes the sound. Needs no voice download. */
-  phonemes(text) {
-    try {
-      this.speller ||= Object.assign(this.makeWorker(), { waiting: new Map() });
-      const { speller } = this;
-      speller.onmessage = ({ data: m }) => speller.waiting.get(m.id)?.(m.phonemes || "");
-      return new Promise((resolve) => {
-        const id = this.nextId++;
-        speller.waiting.set(id, (p) => (speller.waiting.delete(id), resolve(p)));
-        speller.postMessage({ type: "phonemes", id, text });
-      });
-    } catch {
-      return Promise.resolve("");
-    }
+    if (line && this.ready) this.stuck = setTimeout(() => this.restart("a line never came"), LINE_MS(line.text));
   }
   cancel() {
     clearTimeout(this.stuck);
-    this.worker?.postMessage({ type: "cancel" });
+    if (this.ready) this.worker?.postMessage({ type: "cancel" });
     for (const p of this.pending.values()) p.reject(new DOMException("aborted", "AbortError"));
     this.pending.clear();
-    this.onbusy?.(false);
   }
 }
 
@@ -269,14 +181,13 @@ export class Voice {
     this.lines = new Map(); // recorded line -> its sound
     this.pace = 0; // seconds of work per second of speech on this device, as last measured
     this.midTurn = false; // she has started talking and hasn't run out of lines yet
-    this.kokoro = new KokoroClient();
-    this.kokoro.inCall = () => this.kokoro.busy;
+    this.heart = new HeartClient();
   }
 
   /** Start downloading the free voice in the background. onstatus gets progress/ready/error. */
   preload(onstatus) {
-    this.kokoro.onstatus = onstatus;
-    this.kokoro.load();
+    this.heart.onstatus = onstatus;
+    this.heart.load();
   }
 
   /** Gets her recorded lines ready in the background. */
@@ -316,8 +227,7 @@ export class Voice {
     return sayable(sentence.trim()) in recorded;
   }
   set inCall(on) {
-    this.kokoro.busy = on;
-    if (!on) this.kokoro.callEnded();
+    if (on) this.heart.tryAgain();
   }
 
   /** True while a sentence can actually be heard. */
@@ -327,7 +237,7 @@ export class Voice {
 
   /** True once she can say anything, not only her recorded lines. */
   get ready() {
-    return this.kokoro.ready;
+    return this.heart.ready;
   }
 
   /** Must be called from a click/tap so audio is allowed to play. */
@@ -358,7 +268,7 @@ export class Voice {
     if (!text) return;
     if (text.length > MAX_CHARS && !(text in recorded)) return this.speakParts(text, cb);
     const item = { text, cb, ctrl: new AbortController() };
-    item.silent = !this.ctx || (this.kokoro.failed && !(text in recorded));
+    item.silent = !this.ctx || (this.heart.failed && !(text in recorded));
     // The sound is made ahead of its turn, and her lip movements are worked out with it.
     item.ready = item.silent ? Promise.resolve(null) : this.sound(text);
     item.ready.then((b) => (item.length = b?.duration || 0)).catch(() => {}); // trouble is handled when it's this item's turn
@@ -378,7 +288,7 @@ export class Voice {
       this.playing = null;
     }
     cancelAnimationFrame(this.levelRaf);
-    this.kokoro.cancel();
+    this.heart.cancel();
     for (const t of this.timers) clearTimeout(t); // (also stops intervals)
     this.timers.clear();
   }
@@ -455,18 +365,18 @@ export class Voice {
     let phonemes = "";
     // A reflection at another speed is made fresh, where that's quick; otherwise the recording is used.
     const { at } = recorded[text] || {};
-    const fresh = at && at !== getSpeed() && this.kokoro.ready && this.pace && this.pace < 0.8;
+    const fresh = at && at !== getSpeed() && this.heart.ready && this.pace && this.pace < 0.8;
     if (text in recorded && !fresh) {
       phonemes = recorded[text].phonemes;
       buffer = await this.recording(text).then((b) => this.ctx.decodeAudioData(b.slice(0))).catch(() => null); // decoding empties the copy it's given
     }
     if (!buffer) {
-      await this.kokoro.whenReady(); // waits while the voice downloads
-      const made = await this.kokoro.generate(text);
+      await this.heart.whenReady(); // waits while the voice downloads
+      const made = await this.heart.generate(text);
       buffer = this.trimmed(made.data, made.sr);
       phonemes = made.phonemes;
       if (made.slowness) this.pace = this.pace ? this.pace * 0.6 + made.slowness * 0.4 : made.slowness;
-      console.info(`Medusa: ${made.slowness?.toFixed(2)}s of work per second of speech (${this.kokoro.engine})`);
+      console.info(`Medusa: ${made.slowness?.toFixed(2)}s of work per second of speech `);
     }
     try {
       // without a track, her mouth follows the tone of her voice instead
@@ -502,9 +412,9 @@ export class Voice {
     let buffer = null;
     try {
       // If her voice is still downloading, don't keep her words waiting: show this one instead.
-      const late = new Promise((r) => setTimeout(r, this.kokoro.ready || item.text in recorded ? STUCK_VOICE : WAIT_FOR_VOICE));
+      const late = new Promise((r) => setTimeout(r, this.heart.ready || item.text in recorded ? STUCK_VOICE : WAIT_FOR_VOICE));
       buffer = await Promise.race([item.ready, late]);
-      if (!buffer && this.kokoro.ready) buffer = await Promise.race([item.ready, new Promise((r) => setTimeout(r, STUCK_VOICE))]);
+      if (!buffer && this.heart.ready) buffer = await Promise.race([item.ready, new Promise((r) => setTimeout(r, STUCK_VOICE))]);
     } catch (err) {
       if (item.ctrl.signal.aborted || err?.name === "AbortError") return;
       this.onError?.(err);

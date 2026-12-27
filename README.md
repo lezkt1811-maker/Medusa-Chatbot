@@ -18,7 +18,7 @@ It works like an AI video call (in the style of Nuanced Lab–type avatars):
 - **🪞 Medusa's Reflection.** One insight and one question a day, chosen by the date from 84 in `public/reflections.js` (12 weeks before the first one returns). Visitors can hear it, talk to her about it, share it, keep favorites and look back 30 days. No account: favorites stay in the visitor's own browser. `public/?reflection` opens it directly. The recordings are in `public/voice/reflections/`; a reflection without one is spoken by the voice on the visitor's device.
 - **Links that fit the talk.** When someone asks about their chart, a reading, Ophiuchus, the 13th house or Lilith and Eve, one small link appears under her words (`public/resources.js`). Never when someone is hurting, afraid or short of money, and never on the live show page. Links carry `utm_source=medusa`.
 - **Tap counter.** Taps on the links to Katy's pages are counted by a separate Worker, `medusa-taps` (`worker/taps-worker.js`, database `medusa-taps`): day, link, whether Medusa offered it or it's a button, and a number. Nothing about the visitor, and helpline taps are never counted. The report opens only with the private link (secret `REPORT_KEY`).
-- **One voice, always.** "Heart", the warm, clear American woman who narrates Katy's book, The Bonobo Code. It's made on the visitor's own device (about 96 MB, downloaded once from `public/vendor/heart/`), so it's free, never runs out and never changes. Her hello and quick reactions are recorded in `public/voice/` at seven speeds (the Speed slider at the top of the screen); after changing those lines in `moods.js`, record them again. Never a British accent.
+- **One voice, always.** "Heart" (v2g+), a warm, clear American woman, made slightly deeper. It runs on the visitor's own device (about 3 MB from `public/vendor/heart-quick/`, Apache-2.0), so it's free, never runs out and never changes. Her hello, quick reactions and daily reflections are recorded in the same voice in `public/voice/`; after changing those lines, `say.js` or her pitch in `heart.js`, run `node tools/record.mjs`. Never a British accent. (Her earlier, 96 MB version is on the branch `backup-2026-12-26-old-voice`.)
 
 **Free to run, and visitors need no key.** A free Cloudflare Worker (`worker/medusa-worker.js`) is her brain and ears. She thinks with Cloudflare's own free AI. (She can use Google Gemini's free tier first, if a key is added; as of December 2026 none is.) If the Worker can't be reached, the page falls back to asking the visitor for their own free Groq key.
 
@@ -73,7 +73,8 @@ public/style.css   Call layout (phone = stacked tiles, desktop = picture-in-pict
 public/medusa.js   Brings the portrait to life (lip movement, serpent tongue, blinking, glowing eyes, rippling serpents)
 public/medusa.jpg  Medusa's portrait
 public/voice.js    Her one voice, "Heart" · public/voice/ holds her recorded lines
-public/kokoro-worker.js  Runs the Kokoro voice model in a background thread
+public/heart-worker.js  Makes her voice in a background thread · public/heart.js: her pitch, and names said right
+tools/record.mjs   Records her set lines and reflections in her voice
 public/ears.js     Listening in Brave/Firefox: detects speech and transcribes it with Groq Whisper
 public/lips.js     Lip-sync: turns speech sounds + audio into timed mouth shapes
 public/mesh.js     Moves the painted face smoothly on the graphics chip

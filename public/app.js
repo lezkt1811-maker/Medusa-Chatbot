@@ -862,25 +862,12 @@ voice.fetchLines();
 let voiceReady = false;
 function preloadVoice() {
   voice.preload((s) => {
-    if (s.type === "progress" && s.phase !== "gpu" && !voiceReady) note(`Loading Medusa's voice… ${s.progress}% (one time only)`, 4000);
-    else if (s.type === "faster") console.info(`Voice moved to the graphics chip: ${s.warmupMs}ms`);
-    else if (s.type === "ready") {
+    if (s.type === "ready") {
       voiceReady = true;
-      console.info(`Kokoro voice ready on ${s.device} (${s.threads} thread${s.threads === 1 ? "" : "s"}), warm-up ${s.warmupMs}ms`);
-      note("Medusa's voice is ready 🐍", 3000);
+      console.info(`Medusa's voice was ready in ${s.ms}ms`);
     } else if (s.type === "error") {
-      console.warn("Free voice failed to load:", s.message);
-      if (s.isolated) {
-        // Multi-core mode didn't work on this device: switch it off and retry single-core.
-        try {
-          localStorage.setItem("medusa.noIsolation", "1");
-        } catch {}
-        navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
-        if (!inCall) return location.reload();
-        note("Voice hiccup · it'll be fixed next time you open the page", 6000);
-      } else {
-        note("Couldn't load her voice · showing captions instead", 6000);
-      }
+      console.warn("Her voice failed to load:", s.message);
+      note("Couldn't load her voice · showing captions instead", 6000);
     }
   });
 }

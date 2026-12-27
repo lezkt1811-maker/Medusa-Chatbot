@@ -11,3 +11,7 @@ engine uses (it is set in `../kokoro-worker.js`). If you replace this file, make
 
 `heart/` is Medusa's voice: Kokoro v1.0 (Apache-2.0) with its weights stored in 8 and 16 bits and most of
 the silence around each line left out (`model.onnx`), and the "Heart" voice (`af_heart.bin`). Don't delete it.
+
+`heart-quick/` is Medusa's voice now: "Heart v2g+" from [mesm-tts](https://huggingface.co/mesmertech/mesm-tts) (Apache-2.0),
+revision `40a3b2aa25ac9f1eea64b7ecb1da39891590820e`, unchanged. Keep `LICENSE`, `LICENSES.md` and `NOTICE` with it: the licence
+asks for that. `heart/` and `kokoro.web.js` are her earlier voice, used only by `../voicetest.html`.
